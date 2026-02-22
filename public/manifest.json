@@ -1,0 +1,17 @@
+{
+    "name": "CadernoUni",
+    "short_name": "CadernoUni",
+    "description": "Caderno digital universitário com visual realista de caderno físico espiralado",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#1a1410",
+    "theme_color": "#8B4513",
+    "orientation": "any",
+    "icons": [
+        {
+            "src": "/favicon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml"
+        }
+    ]
+}

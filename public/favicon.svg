@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8B4513"/>
+      <stop offset="100%" stop-color="#654321"/>
+    </linearGradient>
+  </defs>
+  <!-- Notebook cover -->
+  <rect x="8" y="4" width="48" height="56" rx="3" fill="url(#cover)" stroke="#5a3010" stroke-width="1"/>
+  <!-- Paper -->
+  <rect x="14" y="8" width="40" height="48" rx="2" fill="#f5f0e1"/>
+  <!-- Lines -->
+  <line x1="18" y1="18" x2="50" y2="18" stroke="#a8c8e8" stroke-width="0.5"/>
+  <line x1="18" y1="24" x2="50" y2="24" stroke="#a8c8e8" stroke-width="0.5"/>
+  <line x1="18" y1="30" x2="50" y2="30" stroke="#a8c8e8" stroke-width="0.5"/>
+  <line x1="18" y1="36" x2="50" y2="36" stroke="#a8c8e8" stroke-width="0.5"/>
+  <line x1="18" y1="42" x2="50" y2="42" stroke="#a8c8e8" stroke-width="0.5"/>
+  <line x1="18" y1="48" x2="50" y2="48" stroke="#a8c8e8" stroke-width="0.5"/>
+  <!-- Margin -->
+  <line x1="22" y1="8" x2="22" y2="56" stroke="#e85d5d" stroke-width="0.8" opacity="0.6"/>
+  <!-- Spiral rings -->
+  <circle cx="10" cy="14" r="3" fill="none" stroke="#999" stroke-width="1.5"/>
+  <circle cx="10" cy="24" r="3" fill="none" stroke="#999" stroke-width="1.5"/>
+  <circle cx="10" cy="34" r="3" fill="none" stroke="#999" stroke-width="1.5"/>
+  <circle cx="10" cy="44" r="3" fill="none" stroke="#999" stroke-width="1.5"/>
+  <circle cx="10" cy="54" r="3" fill="none" stroke="#999" stroke-width="1.5"/>
+  <!-- Writing -->
+  <text x="24" y="16" font-family="serif" font-size="6" fill="#654321" font-weight="bold">Uni</text>
+</svg>
