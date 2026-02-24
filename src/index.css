@@ -270,6 +270,38 @@ body {
   pointer-events: none;
 }
 
+.page-fold-right {
+  position: relative;
+}
+
+.page-fold-right::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 40px;
+  height: 100%;
+  background: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.12));
+  pointer-events: none;
+  z-index: 5;
+}
+
+.page-fold-left {
+  position: relative;
+}
+
+.page-fold-left::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 100%;
+  background: linear-gradient(to left, transparent, rgba(0, 0, 0, 0.12));
+  pointer-events: none;
+  z-index: 5;
+}
+
 /* ===== PAGE CURL ANIMATION ===== */
 @keyframes pageFlipForward {
   0% {

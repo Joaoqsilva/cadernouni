@@ -82,6 +82,8 @@ export interface Flashcard {
     backImage?: string; // Base64 or URL
     frontAudio?: string; // Base64 or URL
     backAudio?: string; // Base64 or URL
+    frontAudios?: string[]; // Array of Base64 or URLs
+    backAudios?: string[]; // Array of Base64 or URLs
     tags?: string[];
     createdAt: string;
     lastReviewed?: string;
@@ -151,6 +153,7 @@ export interface UserSettings {
     disableFlashcardsCeleb?: boolean;
     autoPlayFrontAudio?: boolean;
     autoPlayBackAudio?: boolean;
+    pageViewMode?: 'single' | 'dual';
 }
 
 export interface AppState {
@@ -211,12 +214,12 @@ export interface AppState {
 
     // Flashcards
     flashcards: Flashcard[];
-    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string }, level?: number) => void;
+    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }, level?: number) => void;
     duplicateFlashcard: (id: string, overrides?: Partial<Flashcard>) => void;
     updateFlashcard: (id: string, updates: Partial<Flashcard>) => void;
     deleteFlashcard: (id: string) => void;
     bulkDeleteFlashcards: (ids: string[]) => void;
-    createMultipleFlashcards: (cards: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string }[]) => void;
+    createMultipleFlashcards: (cards: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }[]) => void;
     reviewFlashcard: (id: string, quality: number) => void;
     flashcardCategories: FlashcardCategory[];
     addFlashcardCategory: (name: string, notebookId?: string) => void;

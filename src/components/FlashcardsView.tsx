@@ -185,6 +185,29 @@ function triggerFileUpload(
     input.click();
 }
 
+function triggerMultipleFileUpload(
+    accept: string,
+    onLoad: (files: { name: string, base64: string }[]) => void
+) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.multiple = true;
+    input.onchange = async (e) => {
+        const files = Array.from((e.target as HTMLInputElement).files || []);
+        if (!files.length) return;
+        const results = await Promise.all(files.map(file => {
+            return new Promise<{ name: string, base64: string }>((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (re) => resolve({ name: file.name, base64: re.target?.result as string });
+                reader.readAsDataURL(file);
+            });
+        }));
+        onLoad(results);
+    };
+    input.click();
+}
+
 // ─── Fisher-Yates shuffle (pure utility, no allocation per render) ───
 function shuffleArray<T>(array: T[]): T[] {
     const result = [...array];
@@ -387,8 +410,8 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
     const [wrong3, setWrong3] = useState(card.wrongOptions?.[2] || '');
     const [frontImage, setFrontImage] = useState<string | undefined>(card.frontImage);
     const [backImage, setBackImage] = useState<string | undefined>(card.backImage);
-    const [frontAudio, setFrontAudio] = useState<string | undefined>(card.frontAudio);
-    const [backAudio, setBackAudio] = useState<string | undefined>(card.backAudio);
+    const [frontAudios, setFrontAudios] = useState<string[]>(card.frontAudios || (card.frontAudio ? [card.frontAudio] : []));
+    const [backAudios, setBackAudios] = useState<string[]>(card.backAudios || (card.backAudio ? [card.backAudio] : []));
     const [level, setLevel] = useState<number>(card.level || 1);
     const [audioTarget, setAudioTarget] = useState<'front' | 'back' | null>(null);
 
@@ -407,9 +430,12 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
         triggerFileUpload('image/*', (b64) => side === 'front' ? setFrontImage(b64) : setBackImage(b64));
 
     const handleAudioUpload = (side: 'front' | 'back') =>
-        triggerFileUpload('audio/*', (b64) => {
-            const added = useAppStore.getState().addToAudioLibrary(`Áudio ${side === 'front' ? 'Frente' : 'Verso'} - ${card.front.substring(0, 10) || 'Novo'}...`, b64, selectedNotebook);
-            side === 'front' ? setFrontAudio(added.data) : setBackAudio(added.data);
+        triggerMultipleFileUpload('audio/*', (files) => {
+            const addedAudios = files.map(f => {
+                const added = useAppStore.getState().addToAudioLibrary(`Áudio ${side === 'front' ? 'Frente' : 'Verso'} - ${card.front.substring(0, 10) || 'Novo'}...`, f.base64, selectedNotebook);
+                return added.data;
+            });
+            side === 'front' ? setFrontAudios(prev => [...prev, ...addedAudios]) : setBackAudios(prev => [...prev, ...addedAudios]);
         });
 
     const handleSave = () => {
@@ -432,8 +458,10 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                 category: finalCat || undefined,
                 frontImage,
                 backImage,
-                frontAudio,
-                backAudio,
+                frontAudio: frontAudios.length > 0 ? frontAudios[0] : undefined,
+                backAudio: backAudios.length > 0 ? backAudios[0] : undefined,
+                frontAudios,
+                backAudios,
                 level
             });
             onClose();
@@ -485,11 +513,11 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                             <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase', letterSpacing: '1px' }}>Pergunta (Frente)</label>
                             <div style={{ display: 'flex', gap: 8 }}>
                                 <div style={{ display: 'flex', gap: 4 }}>
-                                    <button onClick={() => setAudioTarget('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudio ? C.primary : C.border}`, background: frontAudio ? C.primaryDim : 'transparent', color: frontAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
+                                    <button onClick={() => setAudioTarget('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
                                     </button>
-                                    <button onClick={() => handleAudioUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudio ? C.primary : C.border}`, background: frontAudio ? C.primaryDim : 'transparent', color: frontAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
-                                        <Volume2 size={14} /> {frontAudio ? 'Ok' : 'Upload'}
+                                    <button onClick={() => handleAudioUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
+                                        <Volume2 size={14} /> {frontAudios.length ? `Adicionar+ (${frontAudios.length})` : 'Upload'}
                                     </button>
                                 </div>
                                 <button onClick={() => handleImageUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontImage ? C.primary : C.border}`, background: frontImage ? C.primaryDim : 'transparent', color: frontImage ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }}>
@@ -498,6 +526,16 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                             </div>
                         </div>
                         <textarea value={front} onChange={e => setFront(e.target.value)} onFocus={() => setIsPreviewFlipped(false)} rows={3} style={{ ...inputStyle, resize: 'none', border: !isPreviewFlipped ? `1px solid ${C.primary}` : `1px solid ${C.border}` }} />
+                        {frontAudios.length > 0 && (
+                            <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {frontAudios.map((a, i) => (
+                                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, background: C.primaryDim, color: C.primary, padding: '4px 8px', borderRadius: 8, fontSize: '0.75rem', fontWeight: 700 }}>
+                                        <Volume2 size={12} /> Áudio {i + 1}
+                                        <button onClick={() => setFrontAudios(prev => prev.filter((_, idx) => idx !== i))} style={{ background: 'transparent', border: 'none', color: C.danger, cursor: 'pointer', padding: 0 }}><X size={12} /></button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {frontImage && (
                             <div style={{ marginTop: 8, position: 'relative', width: 'fit-content' }}>
                                 <img src={frontImage} style={{ maxWidth: 100, maxHeight: 100, borderRadius: 8, border: `1px solid ${C.border}` }} />
@@ -511,11 +549,11 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                             <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase', letterSpacing: '1px' }}>Resposta (Verso)</label>
                             <div style={{ display: 'flex', gap: 8 }}>
                                 <div style={{ display: 'flex', gap: 4 }}>
-                                    <button onClick={() => setAudioTarget('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudio ? C.primary : C.border}`, background: backAudio ? C.primaryDim : 'transparent', color: backAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
+                                    <button onClick={() => setAudioTarget('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
                                     </button>
-                                    <button onClick={() => handleAudioUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudio ? C.primary : C.border}`, background: backAudio ? C.primaryDim : 'transparent', color: backAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
-                                        <Volume2 size={14} /> {backAudio ? 'Ok' : 'Upload'}
+                                    <button onClick={() => handleAudioUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
+                                        <Volume2 size={14} /> {backAudios.length ? `Adicionar+ (${backAudios.length})` : 'Upload'}
                                     </button>
                                 </div>
                                 <button onClick={() => handleImageUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backImage ? C.primary : C.border}`, background: backImage ? C.primaryDim : 'transparent', color: backImage ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }}>
@@ -524,6 +562,16 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                             </div>
                         </div>
                         <textarea value={back} onChange={e => setBack(e.target.value)} onFocus={() => setIsPreviewFlipped(true)} rows={3} style={{ ...inputStyle, resize: 'none', border: isPreviewFlipped ? `1px solid ${C.primary}` : `1px solid ${C.border}` }} />
+                        {backAudios.length > 0 && (
+                            <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {backAudios.map((a, i) => (
+                                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, background: C.primaryDim, color: C.primary, padding: '4px 8px', borderRadius: 8, fontSize: '0.75rem', fontWeight: 700 }}>
+                                        <Volume2 size={12} /> Áudio {i + 1}
+                                        <button onClick={() => setBackAudios(prev => prev.filter((_, idx) => idx !== i))} style={{ background: 'transparent', border: 'none', color: C.danger, cursor: 'pointer', padding: 0 }}><X size={12} /></button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {backImage && (
                             <div style={{ marginTop: 8, position: 'relative', width: 'fit-content' }}>
                                 <img src={backImage} style={{ maxWidth: 100, maxHeight: 100, borderRadius: 8, border: `1px solid ${C.border}` }} />
@@ -552,8 +600,8 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                                 <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }} style={{ background: C.bg, borderRadius: 20, width: '100%', maxWidth: 450, boxShadow: '0 20px 40px rgba(0,0,0,0.2)', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
                                     <AudioLibrarySelector
                                         onSelect={(data) => {
-                                            if (audioTarget === 'front') setFrontAudio(data);
-                                            else setBackAudio(data);
+                                            if (audioTarget === 'front') setFrontAudios(prev => [...prev, data]);
+                                            else setBackAudios(prev => [...prev, data]);
                                             setAudioTarget(null);
                                         }}
                                         onCancel={() => setAudioTarget(null)}
@@ -762,6 +810,22 @@ function BulkCreateForm({ onClose, notebookId }: { onClose: () => void, notebook
     );
 }
 
+function playSequentialAudios(audios: string[], volume: number) {
+    if (!audios || audios.length === 0) return;
+    let current = 0;
+    const playNext = () => {
+        if (current >= audios.length) return;
+        const audio = new Audio(audios[current]);
+        audio.volume = volume;
+        audio.onended = () => {
+            current++;
+            playNext();
+        };
+        audio.play().catch(err => console.error("Error auto-playing sequential audio:", err));
+    };
+    playNext();
+}
+
 // ======================== STUDY SESSION ========================
 function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => void }) {
     const { reviewFlashcard, settings, moveFlashcardsToEnd } = useAppStore();
@@ -816,7 +880,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
 
     // useMemo (not useCallback) — derived data, not a function identity
     const cardDisplay = useMemo(() => {
-        const empty = { question: '', answer: '', qImage: '', aImage: '', qAudio: undefined as string | undefined, aAudio: undefined as string | undefined, isCloze: false, clozeQuestion: '' as string | React.ReactNode, clozeAnswer: '' as string | React.ReactNode };
+        const empty = { question: '', answer: '', qImage: '', aImage: '', qAudio: undefined as string | undefined, aAudio: undefined as string | undefined, qAudios: [] as string[], aAudios: [] as string[], isCloze: false, clozeQuestion: '' as string | React.ReactNode, clozeAnswer: '' as string | React.ReactNode };
         if (!currentCard) return empty;
 
         const isReverse = studyMode === 'reverse';
@@ -827,7 +891,14 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
         const qAud = isReverse ? currentCard.backAudio : currentCard.frontAudio;
         const aAud = isReverse ? currentCard.frontAudio : currentCard.backAudio;
 
-        const base = { qImage: qImg, aImage: aImg, qAudio: qAud, aAudio: aAud };
+        const qAuds = isReverse
+            ? (currentCard.backAudios?.length ? currentCard.backAudios : [currentCard.backAudio].filter(Boolean) as string[])
+            : (currentCard.frontAudios?.length ? currentCard.frontAudios : [currentCard.frontAudio].filter(Boolean) as string[]);
+        const aAuds = isReverse
+            ? (currentCard.frontAudios?.length ? currentCard.frontAudios : [currentCard.frontAudio].filter(Boolean) as string[])
+            : (currentCard.backAudios?.length ? currentCard.backAudios : [currentCard.backAudio].filter(Boolean) as string[]);
+
+        const base = { qImage: qImg, aImage: aImg, qAudio: qAud, aAudio: aAud, qAudios: qAuds, aAudios: aAuds };
 
         // Cloze detection: {{text}} patterns
         // BUG FIX: Use a non-global regex for test() to avoid advancing lastIndex
@@ -867,7 +938,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
         return { ...base, question: rawQ, answer: rawA, isCloze: false, clozeQuestion: rawQ, clozeAnswer: rawA };
     }, [currentCard, studyMode]);
 
-    const { question, answer, qImage, aImage, qAudio, aAudio, isCloze, clozeQuestion, clozeAnswer } = cardDisplay;
+    const { question, answer, qImage, aImage, qAudio, aAudio, qAudios, aAudios, isCloze, clozeQuestion, clozeAnswer } = cardDisplay;
 
     const isRepeat = useMemo(() => {
         if (!currentCard || currentIdx === 0) return false;
@@ -898,23 +969,19 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
     useEffect(() => {
         if (!currentCard || isComplete || isFlipped) return;
 
-        if (qAudio && settings.autoPlayFrontAudio !== false) {
-            const audio = new Audio(qAudio);
-            audio.volume = settings.flashcardsVolume ?? 0.6;
-            audio.play().catch(err => console.error("Error auto-playing front audio:", err));
+        if (qAudios && qAudios.length > 0 && settings.autoPlayFrontAudio !== false) {
+            playSequentialAudios(qAudios, settings.flashcardsVolume ?? 0.6);
         }
-    }, [currentIdx, isFlipped, isComplete, qAudio, settings.autoPlayFrontAudio]);
+    }, [currentIdx, isFlipped, isComplete, qAudios, settings.autoPlayFrontAudio]);
 
     // Auto-play back audio when card is flipped
     useEffect(() => {
         if (!currentCard || isComplete || !isFlipped) return;
 
-        if (aAudio && settings.autoPlayBackAudio !== false) {
-            const audio = new Audio(aAudio);
-            audio.volume = settings.flashcardsVolume ?? 0.6;
-            audio.play().catch(err => console.error("Error auto-playing back audio:", err));
+        if (aAudios && aAudios.length > 0 && settings.autoPlayBackAudio !== false) {
+            playSequentialAudios(aAudios, settings.flashcardsVolume ?? 0.6);
         }
-    }, [currentIdx, isFlipped, isComplete, aAudio, settings.autoPlayBackAudio]);
+    }, [currentIdx, isFlipped, isComplete, aAudios, settings.autoPlayBackAudio]);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -988,11 +1055,9 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
 
     const handleSpeak = (e: React.MouseEvent) => {
         e.stopPropagation();
-        const audioData = isFlipped ? aAudio : qAudio;
-        if (audioData) {
-            const audio = new Audio(audioData);
-            audio.volume = settings.flashcardsVolume ?? 0.6;
-            audio.play().catch(err => console.error("Error playing audio:", err));
+        const audioData = isFlipped ? aAudios : qAudios;
+        if (audioData && audioData.length > 0) {
+            playSequentialAudios(audioData, settings.flashcardsVolume ?? 0.6);
         }
     };
 
@@ -1071,17 +1136,23 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
                     <ArrowLeft size={20} />
                 </button>
                 <div style={{ display: 'flex', gap: 8 }}>
-                    {currentCard?.frontAudio && (
+                    {currentCard && (currentCard.frontAudios?.length || currentCard.frontAudio) && (
                         <button
-                            onClick={() => { const a = new Audio(currentCard.frontAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
+                            onClick={() => {
+                                const audios = currentCard.frontAudios?.length ? currentCard.frontAudios : [currentCard.frontAudio].filter(Boolean) as string[];
+                                playSequentialAudios(audios, settings.flashcardsVolume ?? 0.6);
+                            }}
                             style={{ padding: '6px 12px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.surface, color: C.primary, fontSize: '0.7rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
                         >
                             <Volume2 size={14} /> Frente
                         </button>
                     )}
-                    {currentCard?.backAudio && (
+                    {currentCard && (currentCard.backAudios?.length || currentCard.backAudio) && (
                         <button
-                            onClick={() => { const a = new Audio(currentCard.backAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
+                            onClick={() => {
+                                const audios = currentCard.backAudios?.length ? currentCard.backAudios : [currentCard.backAudio].filter(Boolean) as string[];
+                                playSequentialAudios(audios, settings.flashcardsVolume ?? 0.6);
+                            }}
                             style={{ padding: '6px 12px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.surface, color: C.primary, fontSize: '0.7rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}
                         >
                             <Volume2 size={14} /> Verso
@@ -1286,8 +1357,8 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
     const [wrong3, setWrong3] = useState('');
     const [frontImage, setFrontImage] = useState<string | undefined>();
     const [backImage, setBackImage] = useState<string | undefined>();
-    const [frontAudio, setFrontAudio] = useState<string | undefined>();
-    const [backAudio, setBackAudio] = useState<string | undefined>();
+    const [frontAudios, setFrontAudios] = useState<string[]>([]);
+    const [backAudios, setBackAudios] = useState<string[]>([]);
     const [level, setLevel] = useState<number>(initialLevel || 1);
     const [audioTarget, setAudioTarget] = useState<'front' | 'back' | null>(null);
 
@@ -1307,9 +1378,12 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
         triggerFileUpload('image/*', (b64) => side === 'front' ? setFrontImage(b64) : setBackImage(b64));
 
     const handleAudioUpload = (side: 'front' | 'back') =>
-        triggerFileUpload('audio/*', (b64) => {
-            const added = useAppStore.getState().addToAudioLibrary(`Áudio ${side === 'front' ? 'Frente' : 'Verso'} - ${front.substring(0, 10) || 'Novo'}...`, b64, selectedNotebook);
-            side === 'front' ? setFrontAudio(added.data) : setBackAudio(added.data);
+        triggerMultipleFileUpload('audio/*', (files) => {
+            const addedAudios = files.map(f => {
+                const added = useAppStore.getState().addToAudioLibrary(`Áudio ${side === 'front' ? 'Frente' : 'Verso'} - ${front.substring(0, 10) || 'Novo'}...`, f.base64, selectedNotebook);
+                return added.data;
+            });
+            side === 'front' ? setFrontAudios(prev => [...prev, ...addedAudios]) : setBackAudios(prev => [...prev, ...addedAudios]);
         });
 
     const handleSubmit = () => {
@@ -1325,7 +1399,7 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
 
         // Delay to show animation
         setTimeout(() => {
-            (createFlashcard as any)(front.trim(), back.trim(), activePageId || '', selectedNotebook, [], wrongs.length > 0 ? wrongs : undefined, finalCat || undefined, { frontImage, backImage, frontAudio, backAudio }, level);
+            (createFlashcard as any)(front.trim(), back.trim(), activePageId || '', selectedNotebook, [], wrongs.length > 0 ? wrongs : undefined, finalCat || undefined, { frontImage, backImage, frontAudio: frontAudios.length > 0 ? frontAudios[0] : undefined, backAudio: backAudios.length > 0 ? backAudios[0] : undefined, frontAudios, backAudios }, level);
             onClose();
         }, 600);
     };
@@ -1384,11 +1458,11 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                             <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase', letterSpacing: '1px' }}>Pergunta (Frente)</label>
                             <div style={{ display: 'flex', gap: 8 }}>
                                 <div style={{ display: 'flex', gap: 4 }}>
-                                    <button onClick={() => setAudioTarget('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudio ? C.primary : C.border}`, background: frontAudio ? C.primaryDim : 'transparent', color: frontAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
+                                    <button onClick={() => setAudioTarget('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
                                     </button>
-                                    <button onClick={() => handleAudioUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudio ? C.primary : C.border}`, background: frontAudio ? C.primaryDim : 'transparent', color: frontAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
-                                        <Volume2 size={14} /> {frontAudio ? 'Ok' : 'Upload'}
+                                    <button onClick={() => handleAudioUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
+                                        <Volume2 size={14} /> {frontAudios.length ? `Adicionar+ (${frontAudios.length})` : 'Upload'}
                                     </button>
                                 </div>
                                 <button onClick={() => handleImageUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontImage ? C.primary : C.border}`, background: frontImage ? C.primaryDim : 'transparent', color: frontImage ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }}>
@@ -1404,6 +1478,16 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                             style={{ ...inputStyle, resize: 'none', border: !isPreviewFlipped ? `1px solid ${C.primary}` : `1px solid ${C.border}` }}
                             placeholder="O que você quer aprender?"
                         />
+                        {frontAudios.length > 0 && (
+                            <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {frontAudios.map((a, i) => (
+                                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, background: C.primaryDim, color: C.primary, padding: '4px 8px', borderRadius: 8, fontSize: '0.75rem', fontWeight: 700 }}>
+                                        <Volume2 size={12} /> Áudio {i + 1}
+                                        <button onClick={() => setFrontAudios(prev => prev.filter((_, idx) => idx !== i))} style={{ background: 'transparent', border: 'none', color: C.danger, cursor: 'pointer', padding: 0 }}><X size={12} /></button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {frontImage && (
                             <div style={{ marginTop: 8, position: 'relative', width: 'fit-content' }}>
                                 <img src={frontImage} style={{ maxWidth: 100, maxHeight: 100, borderRadius: 8, border: `1px solid ${C.border}` }} />
@@ -1417,11 +1501,11 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                             <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase', letterSpacing: '1px' }}>Resposta (Verso)</label>
                             <div style={{ display: 'flex', gap: 8 }}>
                                 <div style={{ display: 'flex', gap: 4 }}>
-                                    <button onClick={() => setAudioTarget('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudio ? C.primary : C.border}`, background: backAudio ? C.primaryDim : 'transparent', color: backAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
+                                    <button onClick={() => setAudioTarget('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
                                     </button>
-                                    <button onClick={() => handleAudioUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudio ? C.primary : C.border}`, background: backAudio ? C.primaryDim : 'transparent', color: backAudio ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
-                                        <Volume2 size={14} /> {backAudio ? 'Ok' : 'Upload'}
+                                    <button onClick={() => handleAudioUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
+                                        <Volume2 size={14} /> {backAudios.length ? `Adicionar+ (${backAudios.length})` : 'Upload'}
                                     </button>
                                 </div>
                                 <button onClick={() => handleImageUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backImage ? C.primary : C.border}`, background: backImage ? C.primaryDim : 'transparent', color: backImage ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }}>
@@ -1437,6 +1521,16 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                             style={{ ...inputStyle, resize: 'none', border: isPreviewFlipped ? `1px solid ${C.primary}` : `1px solid ${C.border}` }}
                             placeholder="A resposta correta..."
                         />
+                        {backAudios.length > 0 && (
+                            <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {backAudios.map((a, i) => (
+                                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, background: C.primaryDim, color: C.primary, padding: '4px 8px', borderRadius: 8, fontSize: '0.75rem', fontWeight: 700 }}>
+                                        <Volume2 size={12} /> Áudio {i + 1}
+                                        <button onClick={() => setBackAudios(prev => prev.filter((_, idx) => idx !== i))} style={{ background: 'transparent', border: 'none', color: C.danger, cursor: 'pointer', padding: 0 }}><X size={12} /></button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {backImage && (
                             <div style={{ marginTop: 8, position: 'relative', width: 'fit-content' }}>
                                 <img src={backImage} style={{ maxWidth: 100, maxHeight: 100, borderRadius: 8, border: `1px solid ${C.border}` }} />
@@ -1491,8 +1585,8 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                                 <motion.div initial={{ scale: 0.95 }} animate={{ scale: 1 }} exit={{ scale: 0.95 }} style={{ background: C.bg, borderRadius: 20, width: '100%', maxWidth: 450, boxShadow: '0 20px 40px rgba(0,0,0,0.2)', overflow: 'hidden' }} onClick={e => e.stopPropagation()}>
                                     <AudioLibrarySelector
                                         onSelect={(data) => {
-                                            if (audioTarget === 'front') setFrontAudio(data);
-                                            else setBackAudio(data);
+                                            if (audioTarget === 'front') setFrontAudios(prev => [...prev, data]);
+                                            else setBackAudios(prev => [...prev, data]);
                                             setAudioTarget(null);
                                         }}
                                         onCancel={() => setAudioTarget(null)}
@@ -1783,10 +1877,10 @@ function AudioLibraryView({ onBack }: { onBack: () => void }) {
     ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     const handleUpload = () => {
-        triggerFileUpload('audio/*', (b64) => {
-            const name = prompt('Nome do áudio:', 'Novo Áudio');
-            if (name) {
-                addToAudioLibrary(name, b64);
+        triggerMultipleFileUpload('audio/*', (files) => {
+            for (const f of files) {
+                const name = f.name.replace(/\.[^/.]+$/, "");
+                addToAudioLibrary(name, f.base64);
             }
         });
     };

@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS: UserSettings = {
     flashcardsVolume: 0.6,
     autoPlayFrontAudio: true,
     autoPlayBackAudio: true,
+    pageViewMode: 'single',
 };
 import { generateId, stripHtml } from '@/lib/utils';
 import { saveNotebooks, savePages, savePage, saveFlashcards, saveFlashcard, saveTodos, saveTodo, saveSetting, loadNotebooks, loadPages, loadFlashcards, loadTodos, loadSetting, saveAudioLibrary, loadAudioLibrary } from '@/lib/db';
@@ -333,7 +334,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
     // Navigation
     currentPageIndex: 0,
-    setCurrentPageIndex: (index: number) => set({ currentPageIndex: index }),
+    setCurrentPageIndex: (index: number) => {
+        const { activeNotebookId, getNotebookPages } = get();
+        const notebookPages = activeNotebookId ? getNotebookPages(activeNotebookId) : [];
+        if (index >= 0 && index < notebookPages.length) {
+            set({ currentPageIndex: index, activePageId: notebookPages[index].id });
+        } else {
+            set({ currentPageIndex: index });
+        }
+    },
     nextPage: () => {
         const { activePageId, pages, activeNotebookId, setActivePage } = get();
         if (!activeNotebookId || !activePageId) return;
@@ -347,8 +356,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
         const currentIndex = contextPages.findIndex(p => p.id === activePageId);
 
-        if (currentIndex >= 0 && currentIndex < contextPages.length - 1) {
-            setActivePage(contextPages[currentIndex + 1].id);
+        const isDual = get().settings.pageViewMode === 'dual';
+        const step = isDual ? 2 : 1;
+
+        if (currentIndex >= 0 && currentIndex < contextPages.length - step) {
+            setActivePage(contextPages[currentIndex + step].id);
         } else if (contextPages.length > 0) {
             // Loop back to the first page
             setActivePage(contextPages[0].id);
@@ -367,8 +379,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
         const currentIndex = contextPages.findIndex(p => p.id === activePageId);
 
-        if (currentIndex > 0) {
-            setActivePage(contextPages[currentIndex - 1].id);
+        const isDual = get().settings.pageViewMode === 'dual';
+        const step = isDual ? 2 : 1;
+
+        if (currentIndex >= step) {
+            setActivePage(contextPages[currentIndex - step].id);
         } else if (contextPages.length > 0) {
             // Loop forward to the last page
             setActivePage(contextPages[contextPages.length - 1].id);
@@ -499,7 +514,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         saveSetting('flashcardCategories', updatedCategories);
         saveFlashcards(updatedFlashcards);
     },
-    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string }, level?: number) => {
+    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }, level?: number) => {
         const card: Flashcard = {
             id: generateId(),
             notebookId,
@@ -513,6 +528,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
             backImage: media?.backImage,
             frontAudio: media?.frontAudio,
             backAudio: media?.backAudio,
+            frontAudios: media?.frontAudios || [],
+            backAudios: media?.backAudios || [],
             createdAt: new Date().toISOString(),
             difficulty: 3,
             interval: 0,
@@ -538,7 +555,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         set({ flashcards });
         saveFlashcards(flashcards);
     },
-    createMultipleFlashcards: (cardsData: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, level?: number }[]) => {
+    createMultipleFlashcards: (cardsData: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[], level?: number }[]) => {
         const newCards: Flashcard[] = cardsData.map(d => ({
             id: generateId(),
             notebookId: d.notebookId,
@@ -552,6 +569,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
             backImage: d.backImage,
             frontAudio: d.frontAudio,
             backAudio: d.backAudio,
+            frontAudios: d.frontAudios || [],
+            backAudios: d.backAudios || [],
             createdAt: new Date().toISOString(),
             difficulty: 3,
             interval: 0,

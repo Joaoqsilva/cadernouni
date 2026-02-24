@@ -3,7 +3,7 @@ import { useAppStore } from '@/store/useAppStore';
 import {
     ChevronLeft, ChevronRight, Pencil, PenTool, Eraser, Highlighter,
     Star, Tag, Image, Mic, Type, Undo2, Redo2, ZoomIn, ZoomOut,
-    Minus, Bold, Italic
+    Minus, Bold, Italic, Book, FileText
 } from 'lucide-react';
 import { NOTEBOOK_COLORS, DRAWING_COLORS, PEN_SIZES, TAG_TYPES } from '@/lib/utils';
 
@@ -37,6 +37,7 @@ export function BottomToolbar() {
         penSize, setPenSize,
         updatePage, undo, redo,
         zoom, setZoom,
+        settings, updateSettings
     } = useAppStore();
 
     const [showColorPicker, setShowColorPicker] = useState(false);
@@ -80,9 +81,28 @@ export function BottomToolbar() {
                 >
                     <ChevronLeft size={16} />
                 </button>
-                <span style={{ fontSize: 11, fontWeight: 500, padding: '0 8px', minWidth: 48, textAlign: 'center', color: C.faint }}>
-                    {currentPageIndex + 1} / {notebookPages.length}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <input
+                        type="number"
+                        value={currentPageIndex + 1}
+                        min={1}
+                        max={notebookPages.length}
+                        onChange={(e) => {
+                            const val = parseInt(e.target.value);
+                            if (!isNaN(val) && val >= 1 && val <= notebookPages.length) {
+                                useAppStore.getState().setCurrentPageIndex(val - 1);
+                            }
+                        }}
+                        style={{
+                            width: 32, height: 20, padding: '0 2px', border: `1px solid ${C.border}`,
+                            background: C.surface, color: C.text, borderRadius: 4, textAlign: 'center',
+                            fontSize: 10, fontWeight: 600, outline: 'none'
+                        }}
+                    />
+                    <span style={{ fontSize: 10, fontWeight: 500, color: C.faint }}>
+                        / {notebookPages.length}
+                    </span>
+                </div>
                 <button
                     onClick={nextPage}
                     style={iconBtn(C.muted, 28, 28)}
@@ -90,6 +110,42 @@ export function BottomToolbar() {
                     onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = C.muted; }}
                 >
                     <ChevronRight size={16} />
+                </button>
+            </div>
+
+            <Divider />
+
+            {/* View mode toggle */}
+            <div style={{ display: 'flex', alignItems: 'center', borderRadius: 8, padding: 2, background: C.surface, border: `1px solid ${C.border}` }}>
+                <button
+                    onClick={() => updateSettings({ pageViewMode: 'single' })}
+                    title="1 Página"
+                    style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        width: 28, height: 28, borderRadius: 6,
+                        border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
+                        background: settings.pageViewMode !== 'dual' ? C.hover : 'transparent',
+                        color: settings.pageViewMode !== 'dual' ? C.text : C.faint,
+                    }}
+                    onMouseEnter={e => { if (settings.pageViewMode === 'dual') e.currentTarget.style.background = C.hover; }}
+                    onMouseLeave={e => { if (settings.pageViewMode === 'dual') e.currentTarget.style.background = 'transparent'; }}
+                >
+                    <FileText size={14} />
+                </button>
+                <button
+                    onClick={() => updateSettings({ pageViewMode: 'dual' })}
+                    title="2 Páginas"
+                    style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        width: 28, height: 28, borderRadius: 6,
+                        border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
+                        background: settings.pageViewMode === 'dual' ? C.hover : 'transparent',
+                        color: settings.pageViewMode === 'dual' ? C.text : C.faint,
+                    }}
+                    onMouseEnter={e => { if (settings.pageViewMode !== 'dual') e.currentTarget.style.background = C.hover; }}
+                    onMouseLeave={e => { if (settings.pageViewMode !== 'dual') e.currentTarget.style.background = 'transparent'; }}
+                >
+                    <Book size={14} />
                 </button>
             </div>
 
@@ -130,105 +186,107 @@ export function BottomToolbar() {
             </div>
 
             {/* Drawing tools */}
-            {editorMode === 'draw' && (
-                <>
-                    <Divider />
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        {[
-                            { tool: 'pen' as const, icon: <PenTool size={14} />, label: 'Caneta' },
-                            { tool: 'highlighter' as const, icon: <Highlighter size={14} />, label: 'Marca-texto' },
-                            { tool: 'eraser' as const, icon: <Eraser size={14} />, label: 'Borracha' },
-                        ].map(({ tool, icon, label }) => (
+            {
+                editorMode === 'draw' && (
+                    <>
+                        <Divider />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                            {[
+                                { tool: 'pen' as const, icon: <PenTool size={14} />, label: 'Caneta' },
+                                { tool: 'highlighter' as const, icon: <Highlighter size={14} />, label: 'Marca-texto' },
+                                { tool: 'eraser' as const, icon: <Eraser size={14} />, label: 'Borracha' },
+                            ].map(({ tool, icon, label }) => (
+                                <button
+                                    key={tool}
+                                    onClick={() => setDrawingTool(tool)}
+                                    title={label}
+                                    style={{
+                                        ...iconBtn(drawingTool === tool ? C.primary : C.faint, 30, 30),
+                                        background: drawingTool === tool ? C.primaryDim : 'transparent',
+                                    }}
+                                    onMouseEnter={e => { if (drawingTool !== tool) { e.currentTarget.style.background = C.hover; e.currentTarget.style.color = C.text; } }}
+                                    onMouseLeave={e => { if (drawingTool !== tool) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = C.faint; } }}
+                                >
+                                    {icon}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Color picker */}
+                        <div style={{ position: 'relative' }}>
                             <button
-                                key={tool}
-                                onClick={() => setDrawingTool(tool)}
-                                title={label}
+                                onClick={() => setShowColorPicker(!showColorPicker)}
                                 style={{
-                                    ...iconBtn(drawingTool === tool ? C.primary : C.faint, 30, 30),
-                                    background: drawingTool === tool ? C.primaryDim : 'transparent',
+                                    width: 20, height: 20, borderRadius: '50%',
+                                    border: `2px solid ${C.border}`, background: drawingColor,
+                                    cursor: 'pointer', transition: 'transform 0.2s ease', padding: 0,
                                 }}
-                                onMouseEnter={e => { if (drawingTool !== tool) { e.currentTarget.style.background = C.hover; e.currentTarget.style.color = C.text; } }}
-                                onMouseLeave={e => { if (drawingTool !== tool) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = C.faint; } }}
+                                onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
+                                onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                            />
+                            {showColorPicker && (
+                                <div style={{
+                                    position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%', transform: 'translateX(-50%)',
+                                    display: 'flex', gap: 6, padding: 10, borderRadius: 12,
+                                    background: C.surface, border: `1px solid ${C.border}`,
+                                }}>
+                                    {DRAWING_COLORS.map(color => (
+                                        <button
+                                            key={color}
+                                            onClick={() => { setDrawingColor(color); setShowColorPicker(false); }}
+                                            style={{
+                                                width: 20, height: 20, borderRadius: '50%', border: 'none',
+                                                background: color, cursor: 'pointer', padding: 0,
+                                                transition: 'transform 0.2s ease',
+                                                boxShadow: drawingColor === color ? `0 0 0 2px ${C.primary}` : 'none',
+                                            }}
+                                            onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.25)')}
+                                            onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Pen size */}
+                        <div style={{ position: 'relative' }}>
+                            <button
+                                onClick={() => setShowPenSize(!showPenSize)}
+                                style={iconBtn(C.faint, 28, 28)}
+                                onMouseEnter={e => { e.currentTarget.style.background = C.hover; }}
+                                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
                             >
-                                {icon}
+                                <div style={{ width: Math.max(4, penSize * 2), height: Math.max(4, penSize * 2), borderRadius: '50%', background: 'currentColor' }} />
                             </button>
-                        ))}
-                    </div>
-
-                    {/* Color picker */}
-                    <div style={{ position: 'relative' }}>
-                        <button
-                            onClick={() => setShowColorPicker(!showColorPicker)}
-                            style={{
-                                width: 20, height: 20, borderRadius: '50%',
-                                border: `2px solid ${C.border}`, background: drawingColor,
-                                cursor: 'pointer', transition: 'transform 0.2s ease', padding: 0,
-                            }}
-                            onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
-                            onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
-                        />
-                        {showColorPicker && (
-                            <div style={{
-                                position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%', transform: 'translateX(-50%)',
-                                display: 'flex', gap: 6, padding: 10, borderRadius: 12,
-                                background: C.surface, border: `1px solid ${C.border}`,
-                            }}>
-                                {DRAWING_COLORS.map(color => (
-                                    <button
-                                        key={color}
-                                        onClick={() => { setDrawingColor(color); setShowColorPicker(false); }}
-                                        style={{
-                                            width: 20, height: 20, borderRadius: '50%', border: 'none',
-                                            background: color, cursor: 'pointer', padding: 0,
-                                            transition: 'transform 0.2s ease',
-                                            boxShadow: drawingColor === color ? `0 0 0 2px ${C.primary}` : 'none',
-                                        }}
-                                        onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.25)')}
-                                        onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Pen size */}
-                    <div style={{ position: 'relative' }}>
-                        <button
-                            onClick={() => setShowPenSize(!showPenSize)}
-                            style={iconBtn(C.faint, 28, 28)}
-                            onMouseEnter={e => { e.currentTarget.style.background = C.hover; }}
-                            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-                        >
-                            <div style={{ width: Math.max(4, penSize * 2), height: Math.max(4, penSize * 2), borderRadius: '50%', background: 'currentColor' }} />
-                        </button>
-                        {showPenSize && (
-                            <div style={{
-                                position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%', transform: 'translateX(-50%)',
-                                display: 'flex', gap: 8, padding: 10, borderRadius: 12,
-                                background: C.surface, border: `1px solid ${C.border}`,
-                            }}>
-                                {PEN_SIZES.map(s => (
-                                    <button
-                                        key={s.value}
-                                        onClick={() => { setPenSize(s.value); setShowPenSize(false); }}
-                                        title={s.name}
-                                        style={{
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            width: 28, height: 28, borderRadius: 8, border: 'none',
-                                            background: penSize === s.value ? C.hover : 'transparent',
-                                            cursor: 'pointer', transition: 'all 0.2s ease', padding: 0,
-                                        }}
-                                        onMouseEnter={e => { if (penSize !== s.value) e.currentTarget.style.background = C.hover; }}
-                                        onMouseLeave={e => { if (penSize !== s.value) e.currentTarget.style.background = 'transparent'; }}
-                                    >
-                                        <div style={{ width: Math.max(3, s.value * 2), height: Math.max(3, s.value * 2), borderRadius: '50%', background: C.text }} />
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </>
-            )}
+                            {showPenSize && (
+                                <div style={{
+                                    position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%', transform: 'translateX(-50%)',
+                                    display: 'flex', gap: 8, padding: 10, borderRadius: 12,
+                                    background: C.surface, border: `1px solid ${C.border}`,
+                                }}>
+                                    {PEN_SIZES.map(s => (
+                                        <button
+                                            key={s.value}
+                                            onClick={() => { setPenSize(s.value); setShowPenSize(false); }}
+                                            title={s.name}
+                                            style={{
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                width: 28, height: 28, borderRadius: 8, border: 'none',
+                                                background: penSize === s.value ? C.hover : 'transparent',
+                                                cursor: 'pointer', transition: 'all 0.2s ease', padding: 0,
+                                            }}
+                                            onMouseEnter={e => { if (penSize !== s.value) e.currentTarget.style.background = C.hover; }}
+                                            onMouseLeave={e => { if (penSize !== s.value) e.currentTarget.style.background = 'transparent'; }}
+                                        >
+                                            <div style={{ width: Math.max(3, s.value * 2), height: Math.max(3, s.value * 2), borderRadius: '50%', background: C.text }} />
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </>
+                )
+            }
 
             {/* Spacer */}
             <div style={{ flex: 1 }} />

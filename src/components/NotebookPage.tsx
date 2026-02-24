@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { PageEditor } from './PageEditor';
 import { CornellEditor } from './CornellEditor';
@@ -205,8 +205,78 @@ export function NotebookPage() {
         );
     }
 
+    const isDual = settings.pageViewMode === 'dual';
+    const leftPageIndex = isDual ? Math.floor(currentPageIndex / 2) * 2 : currentPageIndex;
+    const rightPageIndex = leftPageIndex + 1;
+
+    const leftPage = notebookPages[leftPageIndex];
+    const rightPage = isDual ? notebookPages[rightPageIndex] : null;
+
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [containerWidth, setContainerWidth] = useState(0);
+
+    useEffect(() => {
+        if (!containerRef.current) return;
+        const resizeObserver = new ResizeObserver((entries) => {
+            if (entries[0]) setContainerWidth(entries[0].contentRect.width);
+        });
+        resizeObserver.observe(containerRef.current);
+        return () => resizeObserver.disconnect();
+    }, []);
+
+    const notebookWidth = isDual ? (800 * 2 + 40) : 800;
+    const padding = 40;
+    const autoScale = containerWidth > 0 ? (containerWidth - padding) / notebookWidth : 1;
+    const displayZoom = zoom * (isDual ? Math.min(1, autoScale) : 1);
+
+    const renderPageContent = (page: any, index: number, side: 'left' | 'right' | 'single') => {
+        if (!page) return (
+            <div style={{
+                width: 'var(--page-width)', height: 'var(--page-height)',
+                background: 'rgba(0,0,0,0.02)', display: 'flex', alignItems: 'center',
+                justifyContent: 'center', border: `1px dashed ${C.border}`, borderRadius: side === 'left' ? '8px 2px 2px 8px' : '2px 8px 8px 2px'
+            }}>
+                <p style={{ color: C.faint, fontSize: '0.9rem' }}>Fim do caderno</p>
+            </div>
+        );
+
+        const foldClass = side === 'left' ? 'page-fold-right' : 'page-fold-left';
+
+        return (
+            <div
+                className={`paper-texture ${foldClass} relative ${settings.pageStyle}-paper ${settings.showLineNumbers ? 'margin-line' : ''} ${settings.darkPaper ? 'dark-paper' : ''}`}
+                style={{
+                    width: 'var(--page-width)',
+                    height: 'var(--page-height)',
+                    overflow: 'hidden',
+                    paddingLeft: side === 'right' || side === 'single' ? '40px' : '20px',
+                    paddingRight: side === 'left' ? '40px' : '20px',
+                    borderRadius: side === 'left' ? '8px 2px 2px 8px' : '2px 8px 8px 2px',
+                    backgroundColor: 'var(--paper-bg)',
+                    color: 'var(--paper-text)'
+                }}
+            >
+                {editorMode === 'draw' && <DrawingCanvas pageId={page.id} />}
+                {page.layout === 'cornell' ? (
+                    <CornellEditor page={page} key={page.id} />
+                ) : page.layout === 'japanese' ? (
+                    <JapaneseGridEditor page={page} key={page.id} />
+                ) : (
+                    <PageEditor page={page} key={page.id} />
+                )}
+                <div
+                    className={`absolute bottom-3 ${side === 'left' ? 'left-6' : 'right-6'} text-sm font-medium pointer-events-none`}
+                    style={{ fontFamily: "'Caveat', cursive", color: 'var(--paper-text)', opacity: 0.5, fontSize: '1rem' }}
+                >
+                    {index + 1} / {notebookPages.length}
+                </div>
+            </div>
+        );
+    };
+
     return (
         <div
+            ref={containerRef}
             className="flex-1 overflow-auto flex justify-center py-8 px-4"
             style={{ background: 'var(--bg)' }}
             onWheel={e => {
@@ -220,45 +290,36 @@ export function NotebookPage() {
             <div
                 className="relative animate-fade-in-up"
                 style={{
-                    transform: `scale(${zoom})`,
+                    transform: `scale(${displayZoom})`,
                     transformOrigin: 'top center',
                     transition: 'transform 200ms ease',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'center'
                 }}
             >
                 <div
-                    className="relative"
+                    className="relative flex"
                     style={{
-                        width: '800px',
-                        boxShadow: `0 0 0 1px rgba(0,0,0,0.1), 0 8px 24px rgba(0,0,0,0.25), 0 16px 48px rgba(0,0,0,0.15)`,
-                        borderRadius: '2px 8px 8px 2px',
-                        overflow: 'hidden',
+                        boxShadow: isDual ? `0 0 0 1px rgba(0,0,0,0.1), 0 12px 32px rgba(0,0,0,0.3)` : 'none',
+                        borderRadius: '8px',
+                        background: isDual ? C.surface : 'transparent'
                     }}
                 >
-                    <SpiralBinding count={26} />
-                    <div
-                        className={`paper-texture page-fold relative ${settings.pageStyle}-paper ${settings.showLineNumbers ? 'margin-line' : ''} ${settings.darkPaper ? 'dark-paper' : ''}`}
-                        style={{
-                            height: 'var(--page-height)',
-                            overflow: 'hidden',
-                            paddingLeft: '40px',
-                            borderRadius: '2px 8px 8px 2px',
-                        }}
-                    >
-                        {editorMode === 'draw' && <DrawingCanvas pageId={activePage.id} />}
-                        {activePage.layout === 'cornell' ? (
-                            <CornellEditor page={activePage} key={activePage.id} />
-                        ) : activePage.layout === 'japanese' ? (
-                            <JapaneseGridEditor page={activePage} key={activePage.id} />
-                        ) : (
-                            <PageEditor page={activePage} key={activePage.id} />
-                        )}
-                        <div
-                            className="absolute bottom-3 right-6 text-sm font-medium pointer-events-none"
-                            style={{ fontFamily: "'Caveat', cursive", color: 'var(--paper-text)', opacity: 0.5, fontSize: '1rem' }}
-                        >
-                            {currentPageIndex + 1} / {notebookPages.length}
+                    {isDual ? (
+                        <>
+                            {renderPageContent(leftPage, leftPageIndex, 'left')}
+                            <div style={{ width: 40, height: 'var(--page-height)', position: 'relative', background: 'rgba(0,0,0,0.05)', display: 'flex', justifyContent: 'center' }}>
+                                <SpiralBinding count={26} />
+                            </div>
+                            {renderPageContent(rightPage, rightPageIndex, 'right')}
+                        </>
+                    ) : (
+                        <div className="relative" style={{ boxShadow: `0 0 0 1px rgba(0,0,0,0.1), 0 8px 24px rgba(0,0,0,0.25)`, borderRadius: '8px', overflow: 'hidden' }}>
+                            <SpiralBinding count={26} />
+                            {renderPageContent(activePage, currentPageIndex, 'single')}
                         </div>
-                    </div>
+                    )}
                 </div>
             </div>
         </div>
