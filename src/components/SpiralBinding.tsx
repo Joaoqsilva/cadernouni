@@ -1,53 +1,105 @@
 import React from 'react';
+import { useAppStore } from '@/store/useAppStore';
 
 interface SpiralBindingProps {
     count?: number;
 }
 
-export function SpiralBinding({ count = 30 }: SpiralBindingProps) {
+export function SpiralBinding({ count = 28 }: SpiralBindingProps) {
+    const { settings } = useAppStore();
     const rings = Array.from({ length: count }, (_, i) => i);
-    const spacing = 32;
+    const spacing = settings.lineSpacing || 26;
+    const topOffset = 22;
 
     return (
-        <div className="spiral-binding" style={{ width: '42px' }}>
-            {/* Spiral strip background */}
+        <div className="spiral-binding" style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: '45px',
+            zIndex: 100,
+            pointerEvents: 'none'
+        }}>
+            {/* Dark strip background where the holes are */}
             <div
-                className="absolute left-0 top-0 bottom-0 w-10"
                 style={{
-                    background: 'linear-gradient(to right, #555 0%, #888 30%, #666 60%, #555 100%)',
-                    borderRadius: '4px 0 0 4px',
-                    boxShadow: 'inset -2px 0 4px rgba(0,0,0,0.3), 2px 0 6px rgba(0,0,0,0.2)',
+                    position: 'absolute',
+                    left: '32px',
+                    top: 0,
+                    bottom: 0,
+                    width: '12px',
+                    background: 'rgba(0,0,0,0.05)',
+                    boxShadow: 'inset 0 0 5px rgba(0,0,0,0.1)',
                 }}
             />
 
-            {/* Individual rings */}
             {rings.map(i => (
-                <div
-                    key={i}
-                    className="spiral-ring"
-                    style={{
-                        top: `${20 + i * spacing}px`,
-                        left: '7px',
-                        width: '26px',
-                        height: '16px',
-                        borderRadius: '50%',
-                        border: '2.5px solid transparent',
-                        background: `linear-gradient(180deg, #c0c0c0 0%, #909090 40%, #707070 100%)`,
-                        boxShadow: `
-              0 1px 3px rgba(0,0,0,0.4),
-              inset 0 1px 1px rgba(255,255,255,0.3),
-              0 -1px 2px rgba(0,0,0,0.2)
-            `,
-                    }}
-                >
-                    {/* Metal shine effect */}
+                <React.Fragment key={i}>
+                    {/* Paper hole */}
                     <div
-                        className="absolute top-0 left-1/4 w-1/2 h-1/3 rounded-full"
                         style={{
-                            background: 'linear-gradient(180deg, rgba(255,255,255,0.4) 0%, transparent 100%)',
+                            position: 'absolute',
+                            top: `${topOffset + i * spacing + 4}px`,
+                            left: '34px',
+                            width: '8px',
+                            height: '12px',
+                            background: '#1a1a1a',
+                            borderRadius: '4px',
+                            boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.5)',
                         }}
                     />
-                </div>
+
+                    {/* Spiral ring wire */}
+                    <div
+                        className="spiral-ring-enhanced"
+                        style={{
+                            position: 'absolute',
+                            top: `${topOffset + i * spacing}px`,
+                            left: '4px',
+                            width: '36px',
+                            height: '20px',
+                            borderRadius: '10px 4px 4px 10px',
+                            background: 'transparent',
+                            // Simulando o arame metálico
+                            borderLeft: '4.5px solid #bbb',
+                            borderTop: '3px solid #ddd',
+                            borderBottom: '3.5px solid #777',
+                            borderRight: '1px solid transparent',
+                            transform: 'rotate(-2deg)',
+                            zIndex: 2,
+                        }}
+                    >
+                        {/* Shine on the wire */}
+                        <div
+                            style={{
+                                position: 'absolute',
+                                top: '1px',
+                                left: '1px',
+                                width: '10px',
+                                height: '2px',
+                                background: 'rgba(255,255,255,0.6)',
+                                borderRadius: '50%',
+                                filter: 'blur(1px)',
+                            }}
+                        />
+                    </div>
+
+                    {/* Shadow cast by the ring onto the paper */}
+                    <div
+                        style={{
+                            position: 'absolute',
+                            top: `${topOffset + i * spacing + 12}px`,
+                            left: '12px',
+                            width: '28px',
+                            height: '4px',
+                            background: 'rgba(0,0,0,0.15)',
+                            borderRadius: '50%',
+                            filter: 'blur(3px)',
+                            zIndex: 1,
+                        }}
+                    />
+                </React.Fragment>
             ))}
         </div>
     );

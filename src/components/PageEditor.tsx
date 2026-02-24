@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extension-placeholder';
@@ -8,20 +8,19 @@ import { Underline } from '@tiptap/extension-underline';
 import { Highlight } from '@tiptap/extension-highlight';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Color } from '@tiptap/extension-color';
+import { Ruby } from '@/lib/RubyExtension';
+import { FloatingMenu } from '@/components/FloatingMenu';
 import { useAppStore } from '@/store/useAppStore';
 import { debounce } from '@/lib/utils';
+import { Bold, Italic, Languages } from 'lucide-react';
 import type { Page } from '@/types';
-
-// Number of ruled lines per page
-const LINES_PER_PAGE = 28;
-const LINE_HEIGHT = 32; // Must match CSS --line-height
 
 interface PageEditorProps {
     page: Page;
 }
 
 export function PageEditor({ page }: PageEditorProps) {
-    const { updatePage, editorMode, nextPage, activeNotebookId, getNotebookPages, currentPageIndex } = useAppStore();
+    const { updatePage, editorMode, activeNotebookId, currentPageIndex, settings } = useAppStore();
     const lastSavedContent = useRef(page.content);
     const isUpdatingFromStore = useRef(false);
 
@@ -32,7 +31,8 @@ export function PageEditor({ page }: PageEditorProps) {
         [page.id]
     );
 
-
+    // Dynamic class for grid locking
+    const editorClass = `tiptap-editor ${settings.pageStyle === 'grid' && settings.gridSnap ? 'grid-snap-active' : ''}`;
 
     const editor = useEditor({
         extensions: [
@@ -48,6 +48,7 @@ export function PageEditor({ page }: PageEditorProps) {
             Highlight.configure({ multicolor: true }),
             TextStyle,
             Color,
+            Ruby,
         ],
         content: page.content,
         editable: editorMode === 'write',
@@ -56,40 +57,27 @@ export function PageEditor({ page }: PageEditorProps) {
 
             // Detect visual overflow accurately
             const { view } = editor;
-            // We use a small buffer (5px) to prevent jitter at exact boundary
             const isOverflowing = view.dom.scrollHeight > view.dom.clientHeight + 5;
 
             if (isOverflowing) {
                 const json = editor.getJSON();
                 if (json.content && json.content.length > 0) {
-                    // Find the last node
-                    const lastIndex = json.content.length - 1;
-                    const lastNode = json.content[lastIndex];
-
-                    // Remove last node from current page
+                    const lastNode = json.content[json.content.length - 1];
                     const trimmedContent = { ...json, content: json.content.slice(0, -1) };
+
                     isUpdatingFromStore.current = true;
-                    // Set content and restore cursor to end of new content
                     editor.commands.setContent(trimmedContent);
                     editor.commands.focus('end');
                     isUpdatingFromStore.current = false;
 
-                    // Save current trimmed content
                     const html = editor.getHTML();
                     updatePage(page.id, { content: html });
 
-                    // Helper to get text content from node
                     let moveContent = '';
                     if (lastNode.content) {
-                        // Reconstruct HTML for the moved node approximately or just wrap in <p>
-                        // For simple text nodes:
                         const text = (lastNode.content as any[]).map((c: any) => c.text).join('');
                         if (lastNode.type === 'heading') {
                             moveContent = `<h${lastNode.attrs?.level || 1}>${text}</h${lastNode.attrs?.level || 1}>`;
-                        } else if (lastNode.type === 'taskList') {
-                            // Task lists are complex to move partially, falling back to simple text for now
-                            // ideally we should serialize the node to HTML
-                            moveContent = `<p>${text}</p>`;
                         } else {
                             moveContent = `<p>${text}</p>`;
                         }
@@ -97,7 +85,6 @@ export function PageEditor({ page }: PageEditorProps) {
                         moveContent = '<p></p>';
                     }
 
-                    // Move content to next page
                     const store = useAppStore.getState();
                     const contextPages = store.pages
                         .filter(p => p.notebookId === (activeNotebookId || '') && p.sectionId === page.sectionId)
@@ -108,7 +95,6 @@ export function PageEditor({ page }: PageEditorProps) {
                         if (isLastPage) {
                             const newPage = store.createPage(activeNotebookId || '', page.sectionId);
                             store.setActivePage(newPage.id);
-                            // Wait for store update then set content
                             setTimeout(() => {
                                 store.updatePage(newPage.id, { content: moveContent });
                             }, 50);
@@ -121,22 +107,39 @@ export function PageEditor({ page }: PageEditorProps) {
                             }
                         }
                     }, 10);
-
                     return;
                 }
             }
 
             const html = editor.getHTML();
+            lastSavedContent.current = html;
             debouncedSave(html);
         },
         editorProps: {
             attributes: {
-                class: 'tiptap-editor',
+                class: editorClass,
+            },
+            transformPastedHTML(html) {
+                return html.replace(/ {2,}/g, (match) => '&nbsp;'.repeat(match.length));
             },
         },
-    });
+        parseOptions: {
+            preserveWhitespace: 'full',
+        }
+    }, [page.id]);
 
-    // Update editor when page changes (navigating pages)
+    useEffect(() => {
+        if (editor) {
+            editor.setOptions({
+                editorProps: {
+                    attributes: {
+                        class: editorClass,
+                    },
+                },
+            });
+        }
+    }, [editor, editorClass]);
+
     useEffect(() => {
         if (editor && page.content !== lastSavedContent.current) {
             isUpdatingFromStore.current = true;
@@ -144,16 +147,14 @@ export function PageEditor({ page }: PageEditorProps) {
             lastSavedContent.current = page.content;
             isUpdatingFromStore.current = false;
         }
-    }, [page.id, page.content]);
+    }, [page.id, page.content, editor]);
 
-    // Update editability
     useEffect(() => {
         if (editor) {
             editor.setEditable(editorMode === 'write');
         }
     }, [editorMode, editor]);
 
-    // Extract title from first heading
     useEffect(() => {
         if (editor) {
             const handleUpdate = () => {
@@ -175,6 +176,7 @@ export function PageEditor({ page }: PageEditorProps) {
 
     return (
         <div className="relative">
+            {editorMode === 'write' && <FloatingMenu editor={editor} />}
             <EditorContent editor={editor} />
         </div>
     );

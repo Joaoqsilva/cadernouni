@@ -49,12 +49,12 @@
   --info: #4C8DFF;
 
   /* Notebook-specific */
-  --line-height: 32px;
+  --line-height: 28px;
   --margin-left: 80px;
   --page-width: 800px;
-  --lines-per-page: 28;
+  --lines-per-page: 26;
   --page-top-offset: 20px;
-  --page-height: calc(var(--lines-per-page) * var(--line-height) + var(--page-top-offset) * 2 + 32px);
+  --page-height: calc(var(--lines-per-page) * var(--line-height) + var(--page-top-offset) * 2);
 
   /* Shadows — subtle */
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.12);
@@ -154,15 +154,10 @@ body {
 
 /* ===== LINED PAPER ===== */
 .lined-paper {
-  background-image:
-    repeating-linear-gradient(to bottom,
-      transparent,
-      transparent calc(var(--line-height) - 1px),
-      var(--paper-lines) calc(var(--line-height) - 1px),
-      var(--paper-lines) var(--line-height));
-  background-size: calc(100% - var(--margin-left)) 100%;
-  background-position: var(--margin-left) var(--page-top-offset);
-  background-repeat: no-repeat;
+  background-image: linear-gradient(to bottom, transparent calc(var(--line-height) - 1px), var(--paper-lines) calc(var(--line-height) - 1px), var(--paper-lines) var(--line-height));
+  background-size: calc(100% - var(--margin-left)) var(--line-height);
+  background-position: var(--margin-left) calc(var(--page-top-offset) + 2px);
+  background-repeat: repeat-y;
 }
 
 /* ===== GRID PAPER ===== */
@@ -417,7 +412,8 @@ body {
 .tiptap-editor p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
-  color: var(--text-muted);
+  color: var(--paper-text);
+  opacity: 0.4;
   pointer-events: none;
   height: 0;
   font-style: italic;
@@ -433,7 +429,8 @@ body {
   border-left: 3px solid var(--primary);
   padding-left: 16px;
   margin-left: 0;
-  color: var(--text-secondary);
+  color: var(--paper-text);
+  opacity: 0.7;
   font-style: italic;
 }
 
@@ -551,8 +548,8 @@ body {
   bottom: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%) scale(0.95);
-  background: var(--bg-elevated);
-  color: var(--ui-text);
+  background: var(--bg);
+  color: var(--text);
   padding: 4px 10px;
   border-radius: 6px;
   font-size: 0.75rem;
@@ -561,7 +558,7 @@ body {
   pointer-events: none;
   transition: all var(--transition-fast);
   z-index: 100;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border);
 }
 
 .tooltip:hover::after {
@@ -600,10 +597,10 @@ body {
 
 .btn-ghost {
   background: transparent !important;
-  color: var(--ui-text-muted) !important;
+  color: var(--muted) !important;
   border: none !important;
   padding: 6px 14px !important;
-  border-radius: var(--radius-sm) !important;
+  border-radius: 8px !important;
   cursor: pointer !important;
   transition: all var(--transition-normal) !important;
   font-size: 0.8rem !important;
@@ -611,8 +608,8 @@ body {
 }
 
 .btn-ghost:hover {
-  background: var(--bg-hover) !important;
-  color: var(--ui-text) !important;
+  background: var(--hover) !important;
+  color: var(--text) !important;
 }
 
 .btn-icon {
@@ -621,18 +618,18 @@ body {
   justify-content: center !important;
   width: 34px !important;
   height: 34px !important;
-  border-radius: var(--radius-sm) !important;
+  border-radius: 8px !important;
   border: none !important;
   background: transparent !important;
-  color: var(--ui-text-muted) !important;
+  color: var(--muted) !important;
   cursor: pointer !important;
   transition: all var(--transition-normal) !important;
   padding: 0 !important;
 }
 
 .btn-icon:hover {
-  background: var(--bg-hover) !important;
-  color: var(--ui-text) !important;
+  background: var(--hover) !important;
+  color: var(--text) !important;
 }
 
 /* ===== DRAWING CANVAS OVERLAY ===== */
@@ -715,16 +712,16 @@ body {
 }
 
 .modal-content {
-  background: var(--bg-surface);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--border-color);
+  background: var(--surface);
+  border-radius: 20px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--border);
   max-width: 560px;
   width: 100%;
   max-height: 85vh;
   overflow-y: auto;
   animation: scaleIn 250ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   position: relative;
-  color: var(--ui-text);
+  color: var(--text);
 }
 
 .modal-content::-webkit-scrollbar {
@@ -755,5 +752,72 @@ body {
   .tiptap-editor {
     font-size: 1.1rem;
     padding: 12px calc(var(--margin-left) + 12px);
+  }
+}
+
+/* ===== FLASHCARD ANIMATIONS ===== */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scaleInFadeOut {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.8);
+  }
+
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(0.9);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% center;
+  }
+
+  100% {
+    background-position: -200% center;
   }
 }

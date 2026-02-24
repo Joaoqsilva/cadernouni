@@ -3,7 +3,7 @@ import { useAppStore } from '@/store/useAppStore';
 import {
     ChevronRight, ChevronLeft, ChevronDown, Star, Plus, Trash2,
     FileText, FolderPlus, Hash, Pencil, GripVertical,
-    Search, LayoutGrid, Clock, Settings, User,
+    Search, LayoutGrid, Clock, Settings, User, Layers,
     LogOut, MoreVertical, Compass, Book, X,
     GraduationCap, Code, Languages, Calculator, FlaskConical, Globe, Music, Palette, PenTool, PieChart, School, Swords, Theater, Trophy, Zap, Heart, Cloud, Coffee, Ghost, Moon, Sun, Anchor, Bike, Briefcase, Camera, Car, DollarSign, Eye, Map, Phone, ShoppingCart, Smile, Wrench, Wallet,
     CheckCircle, MessageSquare, Bell, Bookmark, Calendar, Clipboard, Download, Flag, Image, Link, Mail, Mic, Paperclip, Send, Share2, Shield, Target, Tv, UserCheck, Video,
@@ -232,7 +232,9 @@ export function Sidebar() {
         deleteNotebook, createSection, getNotebookPages,
         sidebarOpen, createPage, updateNotebook,
         updatePage, deletePage, updateSection, deleteSection,
-        reorderPages, reorderRootItems, createNotebook, setShowSettings, performSearch
+        reorderPages, reorderRootItems, createNotebook, setShowSettings, performSearch,
+        showFlashcards, setShowFlashcards,
+        showStudyGame, setShowStudyGame
     } = useAppStore();
 
     const [expandedNotebooks, setExpandedNotebooks] = useState<Set<string>>(new Set());
@@ -483,9 +485,24 @@ export function Sidebar() {
                     </div>
                     {isPrincipalOpen && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            <QuickLink icon={<Compass size={18} />} label="Explorar" count={0} active={activePrincipalLink === 'Explorar'} onClick={() => { setActivePrincipalLink('Explorar'); setSearchQuery(''); performSearch(''); }} />
+                            <QuickLink
+                                icon={<Compass size={18} />}
+                                label="Explorar"
+                                count={0}
+                                active={activePrincipalLink === 'Explorar' && !activePageId && !showFlashcards && !showStudyGame}
+                                onClick={() => {
+                                    setActivePrincipalLink('Explorar');
+                                    setSearchQuery('');
+                                    performSearch('');
+                                    setShowFlashcards(false);
+                                    setShowStudyGame(false);
+                                    setActivePage(null as any);
+                                }}
+                            />
                             <QuickLink icon={<Clock size={18} />} label="Recentes" count={0} active={showRecentsModal} onClick={() => setShowRecentsModal(true)} />
                             <QuickLink icon={<Star size={18} />} label="Favoritos" count={starredCount} active={showStarredModal} onClick={() => setShowStarredModal(true)} />
+                            <QuickLink icon={<Layers size={18} />} label="Flashcards" count={0} active={showFlashcards} onClick={() => setShowFlashcards(true)} />
+                            {/* <QuickLink icon={<Gamepad2 size={18} />} label="Modo Jogo" count={0} active={showStudyGame} onClick={() => setShowStudyGame(true)} /> */}
                         </div>
                     )}
                 </div>
@@ -603,10 +620,10 @@ export function Sidebar() {
                                                             return (
                                                                 <SortablePageItem
                                                                     key={page.id} page={page}
-                                                                    isActive={page.id === activePageId}
+                                                                    isActive={page.id === activePageId && !showFlashcards && !showStudyGame}
                                                                     isEditing={editingPageId === page.id}
                                                                     setEditingId={setEditingPageId}
-                                                                    onClick={() => setActivePage(page.id)}
+                                                                    onClick={() => { setActivePage(page.id); setShowFlashcards(false); setShowStudyGame(false); }}
                                                                     onUpdate={(updates: any) => updatePage(page.id, updates)}
                                                                     onDelete={() => { if (confirm('Excluir página?')) deletePage(page.id); }}
                                                                     onOpenSettings={() => setSettingsPageId(page.id)}
@@ -633,7 +650,7 @@ export function Sidebar() {
                                                                     onDelete={() => { if (confirm('Excluir seção?')) deleteSection(activeNotebook.id, section.id); }}
                                                                     onShowPageMenu={(e: React.MouseEvent) => setPageMenu({ notebookId: activeNotebookId, sectionId: section.id, x: e.clientX, y: e.clientY })}
                                                                     pages={nbPages.filter(p => p.sectionId === section.id)}
-                                                                    activePageId={activePageId}
+                                                                    activePageId={showFlashcards || showStudyGame ? null : activePageId}
                                                                     editingPageId={editingPageId}
                                                                     setEditingPageId={setEditingPageId}
                                                                     setActivePage={setActivePage}
@@ -641,6 +658,8 @@ export function Sidebar() {
                                                                     deletePage={deletePage}
                                                                     setSettingsPageId={setSettingsPageId}
                                                                     reorderPages={reorderPages}
+                                                                    setShowFlashcards={setShowFlashcards}
+                                                                    setShowStudyGame={setShowStudyGame}
                                                                 />
                                                             );
                                                         }
@@ -721,6 +740,8 @@ export function Sidebar() {
                             onClick={() => {
                                 const p = createPage(pageMenu.notebookId, undefined, 'default');
                                 setActivePage(p.id);
+                                setShowFlashcards(false);
+                                setShowStudyGame(false);
                                 setPageMenu(null);
                             }}
                             style={{
@@ -741,6 +762,8 @@ export function Sidebar() {
                             onClick={() => {
                                 const p = createPage(pageMenu.notebookId, undefined, 'cornell');
                                 setActivePage(p.id);
+                                setShowFlashcards(false);
+                                setShowStudyGame(false);
                                 setPageMenu(null);
                             }}
                             style={{
@@ -756,6 +779,28 @@ export function Sidebar() {
                         >
                             <GraduationCap size={16} style={{ color: C.primary }} />
                             <span>Método Cornell</span>
+                        </button>
+                        <button
+                            onClick={() => {
+                                const p = createPage(pageMenu.notebookId, undefined, 'japanese');
+                                setActivePage(p.id);
+                                setShowFlashcards(false);
+                                setShowStudyGame(false);
+                                setPageMenu(null);
+                            }}
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: '10px',
+                                padding: '10px 12px', borderRadius: '8px', border: 'none',
+                                background: 'transparent', color: C.text, fontSize: '13px',
+                                textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
+                                width: '100%', fontWeight: 500,
+                            }}
+                            className="hover:bg-hover"
+                            onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                        >
+                            <span style={{ fontSize: 16 }}>🇯🇵</span>
+                            <span>Caderno de Japonês</span>
                         </button>
                     </div>
                 </div>
@@ -853,7 +898,7 @@ export function Sidebar() {
                                             nbPages={nbPages}
                                             isActive={notebook.id === activeNotebookId}
                                             isEditing={editingNotebookId === notebook.id}
-                                            onClick={() => { setActiveNotebook(notebook.id); setShowAllNotebooksModal(false); }}
+                                            onClick={() => { setActiveNotebook(notebook.id); setShowAllNotebooksModal(false); setShowFlashcards(false); setShowStudyGame(false); }}
                                             onDoubleClick={() => setEditingNotebookId(notebook.id)}
                                             onEditChange={(val: string) => updateNotebook(notebook.id, { title: val })}
                                             onEditEnd={() => setEditingNotebookId(null)}
@@ -979,6 +1024,8 @@ export function Sidebar() {
                                                             setActivePage(page.id);
                                                             setShowRecentsModal(false);
                                                             setRecentsSearchQuery('');
+                                                            setShowFlashcards(false);
+                                                            setShowStudyGame(false);
                                                         }}
                                                         style={{
                                                             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1094,6 +1141,8 @@ export function Sidebar() {
                                                     onClick={() => {
                                                         setActiveNotebook(notebook.id);
                                                         setShowStarredModal(false);
+                                                        setShowFlashcards(false);
+                                                        setShowStudyGame(false);
                                                     }}
                                                     style={{
                                                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1129,6 +1178,8 @@ export function Sidebar() {
                                                         setActivePage(page.id);
                                                         setShowStarredModal(false);
                                                         setStarredSearchQuery('');
+                                                        setShowFlashcards(false);
+                                                        setShowStudyGame(false);
                                                     }}
                                                     style={{
                                                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1751,7 +1802,7 @@ function SortableSection(props: any) {
                                 isActive={page.id === props.activePageId}
                                 isEditing={props.editingPageId === page.id}
                                 setEditingId={props.setEditingPageId}
-                                onClick={() => props.setActivePage(page.id)}
+                                onClick={() => { props.setActivePage(page.id); props.setShowFlashcards(false); if (props.setShowStudyGame) props.setShowStudyGame(false); }}
                                 onUpdate={(updates: any) => props.updatePage(page.id, updates)}
                                 onDelete={() => { if (confirm('Excluir página?')) props.deletePage(page.id); }}
                                 onOpenSettings={() => props.setSettingsPageId(page.id)}

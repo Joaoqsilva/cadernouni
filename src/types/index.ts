@@ -20,7 +20,7 @@ export interface Section {
     createdAt: string;
 }
 
-export type PageLayout = 'default' | 'cornell';
+export type PageLayout = 'default' | 'cornell' | 'japanese';
 
 export interface Page {
     id: string;
@@ -57,20 +57,49 @@ export interface Attachment {
     createdAt: string;
 }
 
+export interface FlashcardCategory {
+    name: string;
+    notebookId?: string;
+}
+
+export interface AudioLibraryItem {
+    id: string;
+    name: string;
+    data: string; // Base64
+    createdAt: string;
+    notebookId?: string;
+}
+
 export interface Flashcard {
     id: string;
     notebookId: string;
     pageId: string;
     front: string;
     back: string;
+    wrongOptions?: string[];
+    category?: string;
+    frontImage?: string; // Base64 or URL
+    backImage?: string; // Base64 or URL
+    frontAudio?: string; // Base64 or URL
+    backAudio?: string; // Base64 or URL
+    tags?: string[];
     createdAt: string;
     lastReviewed?: string;
+    nextReview?: string;
     difficulty: number; // 1-5
+    interval: number; // days until next review
+    easeFactor: number; // SM-2 ease factor
+    reviewCount: number;
+    streak: number; // consecutive correct answers
+    errorHistory?: string[]; // ISO dates of errors for difficulty tracking
+    level?: number; // Custom level number
+    phase?: number; // Custom phase within a level
 }
 
 export interface TodoItem {
     id: string;
     text: string;
+    description?: string;
     completed: boolean;
     pageId?: string;
     notebookId?: string;
@@ -113,6 +142,15 @@ export interface UserSettings {
     lineSpacing: number; // 28-40
     reducedMotion: boolean;
     darkPaper: boolean;
+    gridSnap?: boolean;
+    flashcardLayout: 'list' | 'grid' | 'path';
+    lastNotebookId?: string;
+    lastPageId?: string | null;
+    showFlashcards?: boolean;
+    flashcardsVolume?: number;
+    disableFlashcardsCeleb?: boolean;
+    autoPlayFrontAudio?: boolean;
+    autoPlayBackAudio?: boolean;
 }
 
 export interface AppState {
@@ -173,12 +211,30 @@ export interface AppState {
 
     // Flashcards
     flashcards: Flashcard[];
-    createFlashcard: (front: string, back: string, pageId: string, notebookId: string) => void;
+    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string }, level?: number) => void;
+    duplicateFlashcard: (id: string, overrides?: Partial<Flashcard>) => void;
+    updateFlashcard: (id: string, updates: Partial<Flashcard>) => void;
     deleteFlashcard: (id: string) => void;
+    bulkDeleteFlashcards: (ids: string[]) => void;
+    createMultipleFlashcards: (cards: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string }[]) => void;
+    reviewFlashcard: (id: string, quality: number) => void;
+    flashcardCategories: FlashcardCategory[];
+    addFlashcardCategory: (name: string, notebookId?: string) => void;
+    deleteFlashcardCategory: (name: string, notebookId?: string) => void;
+    updateFlashcardCategory: (oldCat: FlashcardCategory, newName: string, newNotebookId?: string) => void;
+    resetFlashcardsProgress: (ids: string[]) => void;
+    checkFlashcardExpirations: () => void;
+    moveFlashcardsToEnd: (ids: string[]) => void;
+    audioLibrary: AudioLibraryItem[];
+    addToAudioLibrary: (name: string, data: string, notebookId?: string) => AudioLibraryItem;
+    removeFromAudioLibrary: (id: string) => void;
+    updateAudioLibraryItem: (id: string, updates: Partial<AudioLibraryItem>) => void;
+    syncAudiosToLibrary: () => void;
 
     // Todos
     todos: TodoItem[];
-    createTodo: (text: string, pageId?: string, notebookId?: string, dueDate?: string) => void;
+    createTodo: (text: string, pageId?: string, notebookId?: string, dueDate?: string, description?: string) => void;
+    updateTodo: (id: string, updates: Partial<TodoItem>) => void;
     toggleTodo: (id: string) => void;
     deleteTodo: (id: string) => void;
 
@@ -198,6 +254,8 @@ export interface AppState {
     setShowTutorial: (show: boolean) => void;
     showFlashcards: boolean;
     setShowFlashcards: (show: boolean) => void;
+    showStudyGame: boolean;
+    setShowStudyGame: (show: boolean) => void;
     showTodos: boolean;
     setShowTodos: (show: boolean) => void;
     showPresentation: boolean;
@@ -208,4 +266,5 @@ export interface AppState {
     setShowSettings: (show: boolean) => void;
     settings: UserSettings;
     updateSettings: (updates: Partial<UserSettings>) => void;
+    importData: (data: any) => Promise<void>;
 }

@@ -169,7 +169,7 @@ export function SettingsModal() {
                 style={{
                     background: C.surface, borderRadius: 16,
                     boxShadow: '0 24px 80px rgba(0,0,0,0.4), 0 0 0 1px ' + C.border,
-                    width: '100%', maxWidth: 680, maxHeight: '85vh',
+                    width: '100%', maxWidth: 952, height: 840, maxHeight: '90vh',
                     display: 'flex', flexDirection: 'column', overflow: 'hidden',
                     fontFamily: "'Inter', system-ui, sans-serif",
                     animation: 'scaleIn 250ms cubic-bezier(0.16,1,0.3,1) forwards',
@@ -203,7 +203,7 @@ export function SettingsModal() {
                 <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
                     {/* Tab sidebar */}
                     <div style={{
-                        width: 180, borderRight: `1px solid ${C.border}`,
+                        width: 250, borderRight: `1px solid ${C.border}`,
                         padding: '16px 12px', display: 'flex', flexDirection: 'column', gap: 4,
                         background: C.bg, flexShrink: 0,
                     }}>
@@ -358,15 +358,13 @@ export function SettingsModal() {
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 24 }}>
                                     {([
                                         { id: 'snow', icon: <CloudSnow size={24} strokeWidth={2} />, label: 'Neve', desc: 'Escala: Branco Absoluto' },
-                                        { id: 'light', icon: <Sun size={24} strokeWidth={2} />, label: 'Claro', desc: 'Escala: Papel Quente' },
                                         { id: 'pearl', icon: <Droplet size={24} strokeWidth={2} />, label: 'Pérola', desc: 'Escala: Off-White' },
+                                        { id: 'light', icon: <Sun size={24} strokeWidth={2} />, label: 'Luz', desc: 'Escala: Papel Quente' },
                                         { id: 'silver', icon: <Hexagon size={24} strokeWidth={2} />, label: 'Prata', desc: 'Escala: Cinza Claro' },
-                                        { id: 'sepia', icon: <Coffee size={24} strokeWidth={2} />, label: 'Sépia', desc: 'Escala: Bege Matizado' },
                                         { id: 'nord', icon: <CloudLightning size={24} strokeWidth={2} />, label: 'Nord', desc: 'Escala: Gelo Azul' },
-                                        { id: 'dark', icon: <Moon size={24} strokeWidth={2} />, label: 'Escuro', desc: 'Escala: Cinza Fosco' },
-                                        { id: 'dracula', icon: <Ghost size={24} strokeWidth={2} />, label: 'Dracula', desc: 'Escala: Noturno Púrpura' },
-                                        { id: 'midnight', icon: <MoonStar size={24} strokeWidth={2} />, label: 'Meia-noite', desc: 'Escala: Azul Profundo' },
                                         { id: 'graphite', icon: <Box size={24} strokeWidth={2} />, label: 'Grafite', desc: 'Escala: Chumbo Escuro' },
+                                        { id: 'dark', icon: <Moon size={24} strokeWidth={2} />, label: 'Noite', desc: 'Escala: Cinza Fosco' },
+                                        { id: 'midnight', icon: <MoonStar size={24} strokeWidth={2} />, label: 'Meia-noite', desc: 'Escala: Azul Profundo' },
                                         { id: 'obsidian', icon: <Aperture size={24} strokeWidth={2} />, label: 'Obsidiana', desc: 'Escala: Ônix Denso' },
                                         { id: 'oled', icon: <Terminal size={24} strokeWidth={2} />, label: 'OLED', desc: 'Escala: Preto Absoluto' }
                                     ] as const).map(mode => (
@@ -481,6 +479,14 @@ export function SettingsModal() {
                                     label="Caderno Preto"
                                     description="Usar papel preto com texto branco no editor"
                                 />
+                                {settings.pageStyle === 'grid' && (
+                                    <Toggle
+                                        checked={settings.gridSnap || false}
+                                        onChange={v => updateSettings({ gridSnap: v })}
+                                        label="Alinhar ao Quadriculado"
+                                        description="Escrever exatamente dentro dos quadradinhos"
+                                    />
+                                )}
                             </div>
                         )}
 
@@ -494,6 +500,36 @@ export function SettingsModal() {
                                     label="Reduzir animações"
                                     description="Menos transições e efeitos visuais"
                                 />
+                                <Toggle
+                                    checked={settings.disableFlashcardsCeleb}
+                                    onChange={v => updateSettings({ disableFlashcardsCeleb: v })}
+                                    label="Desativar comemoração"
+                                    description="Ocultar efeitos visuais ao acertar flashcards"
+                                />
+
+                                <div style={{ marginTop: 24 }}>
+                                    <SectionLabel>Controle de Mídia</SectionLabel>
+                                    <Toggle
+                                        checked={settings.autoPlayFrontAudio !== false}
+                                        onChange={v => updateSettings({ autoPlayFrontAudio: v })}
+                                        label="Reproduzir áudio da pergunta"
+                                        description="Tocar áudio da frente automaticamente ao mostrar o card"
+                                    />
+                                    <Toggle
+                                        checked={settings.autoPlayBackAudio !== false}
+                                        onChange={v => updateSettings({ autoPlayBackAudio: v })}
+                                        label="Reproduzir áudio da resposta"
+                                        description="Tocar áudio do verso automaticamente ao revelar a resposta"
+                                    />
+                                    <div style={{ marginTop: 16 }}>
+                                        <Slider
+                                            value={Math.round((settings.flashcardsVolume ?? 0.6) * 100)}
+                                            min={0} max={100} step={1}
+                                            label="Volume dos flashcards" suffix="%"
+                                            onChange={v => updateSettings({ flashcardsVolume: v / 100 })}
+                                        />
+                                    </div>
+                                </div>
 
                                 <div style={{ marginTop: 24 }}>
                                     <SectionLabel>Atalhos de teclado</SectionLabel>

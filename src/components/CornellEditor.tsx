@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extension-placeholder';
@@ -8,8 +8,11 @@ import { Underline } from '@tiptap/extension-underline';
 import { Highlight } from '@tiptap/extension-highlight';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Color } from '@tiptap/extension-color';
+import { Ruby } from '@/lib/RubyExtension';
+import { FloatingMenu } from '@/components/FloatingMenu';
 import { useAppStore } from '@/store/useAppStore';
 import { debounce } from '@/lib/utils';
+import { Bold, Italic, Languages } from 'lucide-react';
 import type { Page } from '@/types';
 
 interface CornellEditorProps {
@@ -17,7 +20,12 @@ interface CornellEditorProps {
 }
 
 export function CornellEditor({ page }: CornellEditorProps) {
-    const { updatePage, editorMode } = useAppStore();
+    const { updatePage, editorMode, settings } = useAppStore();
+    const editorClassBase = settings.pageStyle === 'grid' && settings.gridSnap ? 'grid-snap-active' : '';
+
+    const lastSavedNotes = useRef(page.content);
+    const lastSavedCues = useRef(page.cornellCues);
+    const lastSavedSummary = useRef(page.cornellSummary);
 
     const createEditorConfig = (field: 'cornellCues' | 'content' | 'cornellSummary', placeholder: string) => {
         return {
@@ -32,17 +40,27 @@ export function CornellEditor({ page }: CornellEditorProps) {
                 Highlight.configure({ multicolor: true }),
                 TextStyle,
                 Color,
+                Ruby,
             ],
             content: (page as any)[field] || '',
             editable: editorMode === 'write',
             onUpdate: ({ editor }: { editor: any }) => {
                 const html = editor.getHTML();
+                if (field === 'content') lastSavedNotes.current = html;
+                if (field === 'cornellCues') lastSavedCues.current = html;
+                if (field === 'cornellSummary') lastSavedSummary.current = html;
                 updatePage(page.id, { [field]: html });
             },
             editorProps: {
                 attributes: {
-                    class: `tiptap-editor cornell-${field}`,
+                    class: `tiptap-editor cornell-${field} ${editorClassBase}`,
                 },
+                transformPastedHTML(html: string) {
+                    return html.replace(/ {2,}/g, (match) => '&nbsp;'.repeat(match.length));
+                },
+            },
+            parseOptions: {
+                preserveWhitespace: 'full' as const,
             },
         };
     };
@@ -50,6 +68,22 @@ export function CornellEditor({ page }: CornellEditorProps) {
     const cuesEditor = useEditor(createEditorConfig('cornellCues', 'Tópicos...'));
     const notesEditor = useEditor(createEditorConfig('content', 'Notas da aula...'));
     const summaryEditor = useEditor(createEditorConfig('cornellSummary', 'Resumo final...'));
+
+    // Update editor attributes when settings change
+    useEffect(() => {
+        [cuesEditor, notesEditor, summaryEditor].forEach((ed, i) => {
+            if (ed) {
+                const fields: ('cornellCues' | 'content' | 'cornellSummary')[] = ['cornellCues', 'content', 'cornellSummary'];
+                ed.setOptions({
+                    editorProps: {
+                        attributes: {
+                            class: `tiptap-editor cornell-${fields[i]} ${editorClassBase}`,
+                        },
+                    },
+                });
+            }
+        });
+    }, [cuesEditor, notesEditor, summaryEditor, editorClassBase]);
 
     // Update editability
     useEffect(() => {
@@ -60,16 +94,19 @@ export function CornellEditor({ page }: CornellEditorProps) {
 
     // Update content when page changes
     useEffect(() => {
-        if (cuesEditor && page.cornellCues !== cuesEditor.getHTML()) {
+        if (cuesEditor && page.cornellCues !== lastSavedCues.current) {
             cuesEditor.commands.setContent(page.cornellCues || '');
+            lastSavedCues.current = page.cornellCues;
         }
-        if (notesEditor && page.content !== notesEditor.getHTML()) {
+        if (notesEditor && page.content !== lastSavedNotes.current) {
             notesEditor.commands.setContent(page.content || '');
+            lastSavedNotes.current = page.content;
         }
-        if (summaryEditor && page.cornellSummary !== summaryEditor.getHTML()) {
+        if (summaryEditor && page.cornellSummary !== lastSavedSummary.current) {
             summaryEditor.commands.setContent(page.cornellSummary || '');
+            lastSavedSummary.current = page.cornellSummary;
         }
-    }, [page.id]);
+    }, [page.id, page.content, page.cornellCues, page.cornellSummary]);
 
     // Extract title from first heading in main notes
     useEffect(() => {
@@ -91,6 +128,8 @@ export function CornellEditor({ page }: CornellEditorProps) {
 
     if (!cuesEditor || !notesEditor || !summaryEditor) return null;
 
+    const renderBubbleMenu = (editor: any) => null;
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             {/* Upper part (Cues + Notes) */}
@@ -100,7 +139,8 @@ export function CornellEditor({ page }: CornellEditorProps) {
                     width: '30%',
                     borderRight: '2px solid var(--border)',
                     padding: '20px 15px 20px 50px',
-                    background: 'rgba(var(--primary-rgb), 0.02)'
+                    background: 'rgba(var(--primary-rgb), 0.02)',
+                    position: 'relative'
                 }}>
                     <h4 style={{
                         fontSize: '11px',
@@ -110,25 +150,28 @@ export function CornellEditor({ page }: CornellEditorProps) {
                         marginBottom: '15px',
                         fontWeight: 700
                     }}>Tópicos & Dúvidas</h4>
+                    {editorMode === 'write' && <FloatingMenu editor={cuesEditor} />}
                     <EditorContent editor={cuesEditor} />
                 </div>
 
                 {/* Notes Column */}
-                <div style={{ width: '70%', padding: '20px 25px' }}>
+                <div style={{ width: '70%', padding: '20px 25px', position: 'relative' }}>
                     <h4 style={{
                         fontSize: '11px',
                         textTransform: 'uppercase',
                         letterSpacing: '1px',
-                        color: 'var(--muted)',
+                        color: 'var(--paper-text)',
+                        opacity: 0.5,
                         marginBottom: '15px',
                         fontWeight: 700
                     }}>Anotações Principais</h4>
+                    {editorMode === 'write' && <FloatingMenu editor={notesEditor} />}
                     <EditorContent editor={notesEditor} />
                 </div>
             </div>
 
             {/* Bottom part (Summary) */}
-            <div style={{ height: '180px', padding: '20px 25px 20px 50px', background: 'rgba(var(--primary-rgb), 0.04)' }}>
+            <div style={{ height: '180px', padding: '20px 25px 20px 50px', background: 'rgba(var(--primary-rgb), 0.04)', position: 'relative' }}>
                 <h4 style={{
                     fontSize: '11px',
                     textTransform: 'uppercase',
@@ -137,6 +180,7 @@ export function CornellEditor({ page }: CornellEditorProps) {
                     marginBottom: '10px',
                     fontWeight: 700
                 }}>Resumo</h4>
+                {editorMode === 'write' && <FloatingMenu editor={summaryEditor} />}
                 <EditorContent editor={summaryEditor} />
             </div>
         </div>

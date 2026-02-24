@@ -28,11 +28,12 @@ const iconBtnStyle = (color: string): React.CSSProperties => ({
 
 export function TopBar() {
     const {
-        theme, toggleTheme, activeNotebookId, notebooks, updateNotebook,
+        theme, setTheme, toggleTheme, activeNotebookId, notebooks, updateNotebook,
         createNotebook, setShowFlashcards, setShowTodos, setShowPresentation,
         searchQuery, setSearchQuery, performSearch, toggleSidebar, sidebarOpen
     } = useAppStore();
 
+    const [showThemeSelector, setShowThemeSelector] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const searchRef = useRef<HTMLInputElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -45,20 +46,96 @@ export function TopBar() {
         if (value.trim()) performSearch(value);
     };
 
-    const handleNewNotebook = () => {
-        const colors = ['#6366f1', '#ec4899', '#14b8a6', '#f59e0b', '#8b5cf6', '#06b6d4'];
-        const colorBgs = ['#eef2ff', '#fdf2f8', '#f0fdfa', '#fffbeb', '#f5f3ff', '#ecfeff'];
-        const idx = notebooks.length % colors.length;
-        createNotebook(`Caderno ${notebooks.length + 1}`, colors[idx], colorBgs[idx]);
-    };
-
     const handleExport = async () => {
-        console.log('Export not implemented yet');
+        const state = useAppStore.getState();
+        const data = {
+            notebooks: state.notebooks,
+            pages: state.pages,
+            flashcards: state.flashcards,
+            todos: state.todos,
+            settings: state.settings,
+            theme: state.theme,
+            version: '1.0.0',
+            exportedAt: new Date().toISOString()
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `cadernouni-backup-${new Date().toISOString().split('T')[0]}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
     };
 
     const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        console.log('Import not implemented yet');
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = async (event) => {
+            try {
+                const content = event.target?.result as string;
+                const json = JSON.parse(content);
+
+                // Detection of full backup
+                if (json.notebooks && Array.isArray(json.notebooks)) {
+                    if (confirm('Atenção: A importação de um backup completo substituirá seus dados atuais. Deseja continuar?')) {
+                        await useAppStore.getState().importData(json);
+                        alert('Backup importado com sucesso!');
+                        window.location.reload(); // Refresh to ensure all data is loaded correctly
+                    }
+                }
+                // Detection of Japanese Flashcards format
+                else if (json.deck && Array.isArray(json.deck.cards)) {
+                    let nb = notebooks.find(n => n.title === json.deck.name);
+                    if (!nb) {
+                        nb = createNotebook(json.deck.name, '#ec4899', '#fdf2f8');
+                    }
+                    const formattedCards = json.deck.cards.map((c: any) => {
+                        let frontText = c.front.kanji || c.front.kana;
+                        if (c.front.kanji && c.front.kana && c.front.kanji !== c.front.kana) {
+                            frontText = `${c.front.kanji} (${c.front.kana})`;
+                        }
+                        let backText = c.back.meaning_pt || c.back.meaning_en;
+                        if (c.back.example) {
+                            backText += `\n\nExemplo: ${c.back.example.sentence_ja}\n${c.back.example.sentence_pt}`;
+                        }
+                        return {
+                            front: frontText,
+                            back: backText,
+                            notebookId: nb!.id,
+                            pageId: '',
+                            tags: c.tags || [],
+                            category: c.category
+                        };
+                    });
+                    useAppStore.getState().createMultipleFlashcards(formattedCards);
+                    alert(`${formattedCards.length} flashcards importados com sucesso!`);
+                } else {
+                    alert('Formato de arquivo não reconhecido.');
+                }
+            } catch (err) {
+                console.error('Failed to parse JSON:', err);
+                alert('Erro ao importar arquivo JSON: O arquivo pode estar corrompido.');
+            } finally {
+                if (fileInputRef.current) fileInputRef.current.value = '';
+            }
+        };
+        reader.readAsText(file);
     };
+
+    const THEMES: { id: any, name: string; color: string }[] = [
+        { id: 'snow', name: 'Neve', color: '#ffffff' },
+        { id: 'pearl', name: 'Pérola', color: '#fdfcfb' },
+        { id: 'light', name: 'Luz', color: '#f8f9fa' },
+        { id: 'silver', name: 'Prata', color: '#eaeaea' },
+        { id: 'nord', name: 'Nord', color: '#2e3440' },
+        { id: 'graphite', name: 'Grafite', color: '#222222' },
+        { id: 'dark', name: 'Noite', color: '#1a1b1e' },
+        { id: 'midnight', name: 'Midnight', color: '#020617' },
+        { id: 'obsidian', name: 'Obsidiana', color: '#09090b' },
+        { id: 'oled', name: 'OLED', color: '#000000' },
+    ];
 
     return (
         <header
@@ -185,11 +262,21 @@ export function TopBar() {
                         className="electron-no-drag"
                         onClick={btn.action}
                         title={btn.title}
-                        style={iconBtnStyle(C.faint)}
+                        style={{
+                            ...iconBtnStyle(C.faint),
+                            width: 'auto',
+                            padding: '0 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            fontSize: '0.8rem',
+                            fontWeight: 600,
+                        }}
                         onMouseEnter={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.background = C.hover; }}
                         onMouseLeave={e => { e.currentTarget.style.color = C.faint; e.currentTarget.style.background = 'transparent'; }}
                     >
                         {btn.icon}
+                        <span>{btn.title}</span>
                     </button>
                 ))}
             </div>
@@ -218,15 +305,55 @@ export function TopBar() {
             <input ref={fileInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleImport} />
 
             {/* Theme toggle */}
-            <button
-                className="electron-no-drag"
-                onClick={toggleTheme}
-                style={iconBtnStyle(C.faint)}
-                onMouseEnter={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.background = C.hover; }}
-                onMouseLeave={e => { e.currentTarget.style.color = C.faint; e.currentTarget.style.background = 'transparent'; }}
-            >
-                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-            </button>
+            <div style={{ position: 'relative' }}>
+                <button
+                    className="electron-no-drag"
+                    onClick={() => setShowThemeSelector(!showThemeSelector)}
+                    style={iconBtnStyle(C.faint)}
+                    onMouseEnter={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.background = C.hover; }}
+                    onMouseLeave={e => { e.currentTarget.style.color = C.faint; e.currentTarget.style.background = 'transparent'; }}
+                >
+                    {theme === 'light' || theme === 'sepia' || theme === 'snow' || theme === 'pearl' || theme === 'silver' ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
+
+                {showThemeSelector && (
+                    <>
+                        <div
+                            style={{ position: 'fixed', inset: 0, zIndex: 998 }}
+                            onClick={() => setShowThemeSelector(false)}
+                        />
+                        <div style={{
+                            position: 'absolute', top: 'calc(100% + 10px)', right: 0,
+                            width: '260px', background: C.bg, border: `1px solid ${C.border}`,
+                            borderRadius: '16px', boxShadow: '0 10px 40px rgba(0,0,0,0.15)',
+                            padding: '12px', zIndex: 999, animation: 'scaleIn 0.2s ease-out',
+                        }}>
+                            <div style={{ fontSize: '11px', fontWeight: 700, color: C.faint, textTransform: 'uppercase', marginBottom: '10px', padding: '0 4px', letterSpacing: '0.5px' }}>
+                                Selecionar Tema
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                                {THEMES.map(t => (
+                                    <button
+                                        key={t.id}
+                                        onClick={() => setTheme(t.id)}
+                                        style={{
+                                            display: 'flex', alignItems: 'center', gap: '10px',
+                                            padding: '8px', borderRadius: '10px', border: `1.5px solid ${theme === t.id ? C.primary : 'transparent'}`,
+                                            background: theme === t.id ? C.primaryDim : C.surface,
+                                            cursor: 'pointer', transition: 'all 0.2s', textAlign: 'left',
+                                        }}
+                                        onMouseEnter={e => { if (theme !== t.id) e.currentTarget.style.background = C.hover; }}
+                                        onMouseLeave={e => { if (theme !== t.id) e.currentTarget.style.background = C.surface; }}
+                                    >
+                                        <div style={{ width: '18px', height: '18px', borderRadius: '4px', background: t.color, border: '1px solid rgba(128,128,128,0.2)' }} />
+                                        <span style={{ fontSize: '13px', color: theme === t.id ? C.primary : C.text, fontWeight: theme === t.id ? 600 : 400 }}>{t.name}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </>
+                )}
+            </div>
         </header>
     );
 }

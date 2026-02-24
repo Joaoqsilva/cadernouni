@@ -10,12 +10,17 @@ const DEFAULT_SETTINGS: UserSettings = {
     spellCheck: true,
     autoSave: true,
     sidebarWidth: 320,
-    lineSpacing: 32,
+    lineSpacing: 28,
     reducedMotion: false,
     darkPaper: false,
+    gridSnap: false,
+    flashcardLayout: 'list',
+    flashcardsVolume: 0.6,
+    autoPlayFrontAudio: true,
+    autoPlayBackAudio: true,
 };
 import { generateId, stripHtml } from '@/lib/utils';
-import { saveNotebooks, savePages, savePage, saveFlashcards, saveTodos, saveSetting, loadNotebooks, loadPages, loadFlashcards, loadTodos, loadSetting } from '@/lib/db';
+import { saveNotebooks, savePages, savePage, saveFlashcards, saveFlashcard, saveTodos, saveTodo, saveSetting, loadNotebooks, loadPages, loadFlashcards, loadTodos, loadSetting, saveAudioLibrary, loadAudioLibrary } from '@/lib/db';
 
 const DEFAULT_NOTEBOOKS: Notebook[] = [
     {
@@ -65,6 +70,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     activeNotebookId: null,
     setActiveNotebook: (id: string) => {
         set({ activeNotebookId: id, currentPageIndex: 0 });
+        get().updateSettings({ lastNotebookId: id });
         const pages = get().getNotebookPages(id);
         if (pages.length > 0) {
             set({ activePageId: pages[0].id });
@@ -117,8 +123,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     // Pages
     pages: [],
     activePageId: null,
-    setActivePage: (id: string) => {
+    setActivePage: (id: string | null) => {
         set({ activePageId: id });
+        get().updateSettings({ lastPageId: id });
+        if (!id) return;
         const page = get().pages.find(p => p.id === id);
         if (page) {
             const contextPages = get().pages
@@ -143,7 +151,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
             attachments: [],
             tags: [],
             isStarred: false,
-            icon: layout === 'cornell' ? 'GraduationCap' : 'FileText',
+            icon: layout === 'cornell' ? 'GraduationCap' : layout === 'japanese' ? 'Languages' : 'FileText',
             pageNumber: existingPages.length + 1,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -399,7 +407,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
                     pageId: page.id,
                     notebookId: page.notebookId,
                     notebookTitle: notebook?.title || 'Caderno desconhecido',
-                    pageTitle: page.title || `Página ${page.pageNumber}`,
+                    pageTitle: page.title || `Página ${page.pageNumber} `,
                     snippet: plainText.substring(0, 80) + (plainText.length > 80 ? '...' : ''),
                     pageNumber: page.pageNumber,
                 });
@@ -414,29 +422,38 @@ export const useAppStore = create<AppState>()((set, get) => ({
                     pageId: page.id,
                     notebookId: page.notebookId,
                     notebookTitle: notebook?.title || 'Caderno desconhecido',
-                    pageTitle: page.title || `Página ${page.pageNumber}`,
+                    pageTitle: page.title || `Página ${page.pageNumber} `,
                     snippet: plainText.substring(0, 80) + (plainText.length > 80 ? '...' : ''),
                     pageNumber: page.pageNumber,
                 });
             }
         } else {
             for (const page of pages) {
-                const plainText = stripHtml(page.content);
-                if (plainText.toLowerCase().includes(lowerQuery) || page.title.toLowerCase().includes(lowerQuery)) {
-                    const notebook = notebooks.find(n => n.id === page.notebookId);
-                    const textIdx = plainText.toLowerCase().indexOf(lowerQuery);
-                    const start = Math.max(0, textIdx - 40);
-                    const end = Math.min(plainText.length, textIdx + query.length + 40);
-                    const snippet = (start > 0 ? '...' : '') + plainText.slice(start, end) + (end < plainText.length ? '...' : '');
+                const titleLower = page.title.toLowerCase();
+                const contentLower = page.content.toLowerCase();
 
-                    results.push({
-                        pageId: page.id,
-                        notebookId: page.notebookId,
-                        notebookTitle: notebook?.title || 'Sem título',
-                        pageTitle: page.title || `Página ${page.pageNumber}`,
-                        snippet,
-                        pageNumber: page.pageNumber,
-                    });
+                // Pré-filtro ultra-rápido sem converter HTML
+                if (contentLower.includes(lowerQuery) || titleLower.includes(lowerQuery)) {
+                    const plainText = stripHtml(page.content);
+                    const plainLower = plainText.toLowerCase();
+
+                    // Verifica se de fato a versão SEM HTML contem o termo buscado.
+                    if (plainLower.includes(lowerQuery) || titleLower.includes(lowerQuery)) {
+                        const notebook = notebooks.find(n => n.id === page.notebookId);
+                        const textIdx = plainLower.indexOf(lowerQuery);
+                        const start = Math.max(0, textIdx - 40);
+                        const end = Math.min(plainText.length, textIdx + query.length + 40);
+                        const snippet = (start > 0 ? '...' : '') + plainText.slice(start, end) + (end < plainText.length ? '...' : '');
+
+                        results.push({
+                            pageId: page.id,
+                            notebookId: page.notebookId,
+                            notebookTitle: notebook?.title || 'Sem título',
+                            pageTitle: page.title || `Página ${page.pageNumber}`,
+                            snippet,
+                            pageNumber: page.pageNumber,
+                        });
+                    }
                 }
             }
         }
@@ -449,24 +466,310 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
     // Flashcards
     flashcards: [],
-    createFlashcard: (front: string, back: string, pageId: string, notebookId: string) => {
+    flashcardCategories: [],
+    addFlashcardCategory: (name: string, notebookId?: string) => {
+        const current = get().flashcardCategories;
+        if (current.find(c => c.name === name && c.notebookId === notebookId)) return;
+
+        const categories = [...current, { name, notebookId }].sort((a, b) => a.name.localeCompare(b.name));
+        set({ flashcardCategories: categories });
+        saveSetting('flashcardCategories', categories);
+    },
+    deleteFlashcardCategory: (name: string, notebookId?: string) => {
+        const categories = get().flashcardCategories.filter(c => c.name !== name || c.notebookId !== notebookId);
+        set({ flashcardCategories: categories });
+        saveSetting('flashcardCategories', categories);
+    },
+    updateFlashcardCategory: (oldCat: { name: string, notebookId?: string }, newName: string, newNotebookId?: string) => {
+        const { flashcardCategories, flashcards } = get();
+
+        const updatedCategories = flashcardCategories.map(c =>
+            (c.name === oldCat.name && c.notebookId === oldCat.notebookId)
+                ? { name: newName, notebookId: newNotebookId } : c
+        );
+
+        const updatedFlashcards = flashcards.map(f => {
+            if (f.category === oldCat.name && (!oldCat.notebookId || f.notebookId === oldCat.notebookId)) {
+                return { ...f, category: newName };
+            }
+            return f;
+        });
+
+        set({ flashcardCategories: updatedCategories, flashcards: updatedFlashcards });
+        saveSetting('flashcardCategories', updatedCategories);
+        saveFlashcards(updatedFlashcards);
+    },
+    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string }, level?: number) => {
         const card: Flashcard = {
             id: generateId(),
             notebookId,
             pageId,
             front,
             back,
+            category,
+            tags: tags || [],
+            wrongOptions: wrongOptions || [],
+            frontImage: media?.frontImage,
+            backImage: media?.backImage,
+            frontAudio: media?.frontAudio,
+            backAudio: media?.backAudio,
             createdAt: new Date().toISOString(),
             difficulty: 3,
+            interval: 0,
+            easeFactor: 2.5,
+            reviewCount: 0,
+            streak: 0,
+            level: level || 1,
         };
         const flashcards = [...get().flashcards, card];
         set({ flashcards });
         saveFlashcards(flashcards);
     },
+    updateFlashcard: (id: string, updates: Partial<Flashcard>) => {
+        const flashcards = get().flashcards.map(f =>
+            f.id === id ? { ...f, ...updates } : f
+        );
+        set({ flashcards });
+        const updatedCard = flashcards.find(f => f.id === id);
+        if (updatedCard) saveFlashcard(updatedCard);
+    },
     deleteFlashcard: (id: string) => {
         const flashcards = get().flashcards.filter(f => f.id !== id);
         set({ flashcards });
         saveFlashcards(flashcards);
+    },
+    createMultipleFlashcards: (cardsData: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, level?: number }[]) => {
+        const newCards: Flashcard[] = cardsData.map(d => ({
+            id: generateId(),
+            notebookId: d.notebookId,
+            pageId: d.pageId,
+            front: d.front,
+            back: d.back,
+            category: d.category,
+            tags: d.tags || [],
+            wrongOptions: d.wrongOptions || [],
+            frontImage: d.frontImage,
+            backImage: d.backImage,
+            frontAudio: d.frontAudio,
+            backAudio: d.backAudio,
+            createdAt: new Date().toISOString(),
+            difficulty: 3,
+            interval: 0,
+            easeFactor: 2.5,
+            reviewCount: 0,
+            streak: 0,
+            level: d.level || 1,
+        }));
+        const flashcards = [...get().flashcards, ...newCards];
+        set({ flashcards });
+        saveFlashcards(flashcards);
+    },
+    duplicateFlashcard: (id: string, overrides?: Partial<Flashcard>) => {
+        const cardToClone = get().flashcards.find(f => f.id === id);
+        if (!cardToClone) return;
+        const newCard: Flashcard = {
+            ...cardToClone,
+            id: generateId(),
+            createdAt: new Date().toISOString(),
+            difficulty: 3,
+            interval: 0,
+            easeFactor: 2.5,
+            reviewCount: 0,
+            streak: 0,
+            errorHistory: [],
+            lastReviewed: undefined,
+            nextReview: undefined,
+            ...overrides
+        };
+        const flashcards = [...get().flashcards, newCard];
+        set({ flashcards });
+        saveFlashcards(flashcards);
+    },
+    bulkDeleteFlashcards: (ids: string[]) => {
+        const flashcards = get().flashcards.filter(f => !ids.includes(f.id));
+        set({ flashcards });
+        saveFlashcards(flashcards);
+    },
+    resetFlashcardsProgress: (ids: string[]) => {
+        const flashcards = get().flashcards.map(f => {
+            if (ids.includes(f.id)) {
+                return {
+                    ...f,
+                    interval: 0,
+                    easeFactor: 2.5,
+                    streak: 0,
+                    reviewCount: 0,
+                    errorHistory: [],
+                    nextReview: undefined,
+                    lastReviewed: undefined
+                };
+            }
+            return f;
+        });
+        set({ flashcards });
+        saveFlashcards(flashcards);
+    },
+    checkFlashcardExpirations: () => {
+        const { flashcards } = get();
+        const now = Date.now();
+        const EXPIRE_TIME = 48 * 60 * 60 * 1000;
+
+        let hasChanges = false;
+        const updatedFlashcards = flashcards.map(f => {
+            if ((f.level || 1) > 1) {
+                const refDate = f.lastReviewed ? new Date(f.lastReviewed).getTime() : new Date(f.createdAt).getTime();
+                if (now - refDate > EXPIRE_TIME) {
+                    hasChanges = true;
+                    return {
+                        ...f,
+                        level: 1,
+                        phase: 1,
+                        interval: 0,
+                        streak: 0,
+                        nextReview: undefined
+                    };
+                }
+            }
+            return f;
+        });
+
+        if (hasChanges) {
+            set({ flashcards: updatedFlashcards });
+            saveFlashcards(updatedFlashcards);
+        }
+    },
+    moveFlashcardsToEnd: (ids: string[]) => {
+        if (!ids.length) return;
+        const { flashcards } = get();
+        const toMove = flashcards.filter(f => ids.includes(f.id));
+        const others = flashcards.filter(f => !ids.includes(f.id));
+        const newList = [...others, ...toMove];
+        set({ flashcards: newList });
+        saveFlashcards(newList);
+    },
+    audioLibrary: [],
+    addToAudioLibrary: (name: string, data: string, notebookId?: string) => {
+        const item = {
+            id: generateId(),
+            name,
+            data,
+            createdAt: new Date().toISOString(),
+            notebookId
+        };
+        const items = [...get().audioLibrary, item];
+        set({ audioLibrary: items });
+        saveAudioLibrary(items);
+        return item;
+    },
+    removeFromAudioLibrary: (id: string) => {
+        const items = get().audioLibrary.filter(i => i.id !== id);
+        set({ audioLibrary: items });
+        saveAudioLibrary(items);
+    },
+    updateAudioLibraryItem: (id: string, updates: any) => {
+        const items = get().audioLibrary.map(i => i.id === id ? { ...i, ...updates } : i);
+        set({ audioLibrary: items });
+        saveAudioLibrary(items);
+    },
+    syncAudiosToLibrary: () => {
+        const { flashcards, audioLibrary } = get();
+        let newItems = [...audioLibrary];
+        let changed = false;
+
+        const existingAudioDatas = new Set(newItems.map(item => item.data));
+
+        flashcards.forEach(card => {
+            if (card.frontAudio && !existingAudioDatas.has(card.frontAudio)) {
+                const item = {
+                    id: generateId(),
+                    name: `Áudio (Recuperado) - ${stripHtml(card.front).substring(0, 15)}...`,
+                    data: card.frontAudio,
+                    createdAt: new Date().toISOString(),
+                    notebookId: card.notebookId
+                };
+                newItems.push(item);
+                existingAudioDatas.add(card.frontAudio);
+                changed = true;
+            }
+            if (card.backAudio && !existingAudioDatas.has(card.backAudio)) {
+                const item = {
+                    id: generateId(),
+                    name: `Áudio (Recuperado) - ${stripHtml(card.back).substring(0, 15)}...`,
+                    data: card.backAudio,
+                    createdAt: new Date().toISOString(),
+                    notebookId: card.notebookId
+                };
+                newItems.push(item);
+                existingAudioDatas.add(card.backAudio);
+                changed = true;
+            }
+        });
+
+        if (changed) {
+            set({ audioLibrary: newItems });
+            saveAudioLibrary(newItems);
+        }
+    },
+    reviewFlashcard: (id: string, quality: number) => {
+        // SM-2 spaced repetition algorithm
+        const flashcards = get().flashcards.map(f => {
+            if (f.id !== id) return f;
+
+            let { easeFactor, interval, streak, reviewCount } = f;
+            const ef = easeFactor || 2.5;
+
+            // Quality: 0=Again, 1=Hard, 2=Good, 3=Easy (mapped from our UI)
+            // SM-2 uses 0-5, we map: Again=1, Hard=2, Good=4, Easy=5
+            const sm2Quality = quality === 0 ? 1 : quality === 1 ? 2 : quality === 2 ? 4 : 5;
+
+            // Update ease factor
+            let newEF = ef + (0.1 - (5 - sm2Quality) * (0.08 + (5 - sm2Quality) * 0.02));
+            newEF = Math.max(1.3, newEF);
+
+            let newInterval: number;
+            let newStreak: number;
+
+            if (sm2Quality < 3) {
+                // Failed - reset
+                newInterval = 0;
+                newStreak = 0;
+            } else {
+                newStreak = streak + 1;
+                if (interval === 0) {
+                    newInterval = 1;
+                } else if (interval === 1) {
+                    newInterval = 6;
+                } else {
+                    newInterval = Math.round(interval * newEF);
+                }
+            }
+
+            const now = new Date();
+            const nextReview = new Date(now.getTime() + newInterval * 24 * 60 * 60 * 1000);
+
+            let newErrorHistory = f.errorHistory || [];
+            if (sm2Quality < 3) {
+                newErrorHistory = [...newErrorHistory, now.toISOString()];
+                if (newErrorHistory.length > 50) {
+                    newErrorHistory = newErrorHistory.slice(-50);
+                }
+            }
+
+            return {
+                ...f,
+                easeFactor: newEF,
+                interval: newInterval,
+                streak: newStreak,
+                reviewCount: reviewCount + 1,
+                difficulty: Math.max(1, Math.min(5, 6 - sm2Quality)),
+                lastReviewed: now.toISOString(),
+                nextReview: nextReview.toISOString(),
+                errorHistory: newErrorHistory,
+            };
+        });
+        set({ flashcards });
+        const updatedCard = flashcards.find(f => f.id === id);
+        if (updatedCard) saveFlashcard(updatedCard);
     },
 
     reorderRootItems: (notebookId: string, itemIds: string[]) => {
@@ -479,10 +782,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
     // Todos
     todos: [],
-    createTodo: (text: string, pageId?: string, notebookId?: string, dueDate?: string) => {
+    createTodo: (text: string, pageId?: string, notebookId?: string, dueDate?: string, description?: string) => {
         const todo: TodoItem = {
             id: generateId(),
             text,
+            description,
             completed: false,
             pageId,
             notebookId,
@@ -493,12 +797,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
         set({ todos });
         saveTodos(todos);
     },
+    updateTodo: (id: string, updates: Partial<TodoItem>) => {
+        const todos = get().todos.map(t =>
+            t.id === id ? { ...t, ...updates } : t
+        );
+        set({ todos });
+        const updatedTodo = todos.find(t => t.id === id);
+        if (updatedTodo) saveTodo(updatedTodo);
+    },
     toggleTodo: (id: string) => {
         const todos = get().todos.map(t =>
             t.id === id ? { ...t, completed: !t.completed } : t
         );
         set({ todos });
-        saveTodos(todos);
+        const updatedTodo = todos.find(t => t.id === id);
+        if (updatedTodo) saveTodo(updatedTodo);
     },
     deleteTodo: (id: string) => {
         const todos = get().todos.filter(t => t.id !== id);
@@ -545,7 +858,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (!show) saveSetting('tutorialSeen', true);
     },
     showFlashcards: false,
-    setShowFlashcards: (show: boolean) => set({ showFlashcards: show }),
+    setShowFlashcards: (show: boolean) => {
+        set({ showFlashcards: show, ...(show ? { showStudyGame: false } : {}) });
+        get().updateSettings({ showFlashcards: show });
+    },
+    showStudyGame: false,
+    setShowStudyGame: (show: boolean) => {
+        set({ showStudyGame: show, ...(show ? { showFlashcards: false } : {}) });
+    },
     showTodos: false,
     setShowTodos: (show: boolean) => set({ showTodos: show }),
     showPresentation: false,
@@ -560,6 +880,39 @@ export const useAppStore = create<AppState>()((set, get) => ({
         set({ settings });
         saveSetting('userSettings', settings);
     },
+    importData: async (data: any) => {
+        if (!data) return;
+
+        const updates: any = {};
+        if (data.notebooks) updates.notebooks = data.notebooks;
+        if (data.pages) updates.pages = data.pages;
+        if (data.flashcards) updates.flashcards = data.flashcards;
+        if (data.todos) updates.todos = data.todos;
+        if (data.audioLibrary) updates.audioLibrary = data.audioLibrary;
+        if (data.settings) updates.settings = data.settings;
+        if (data.theme) updates.theme = data.theme;
+
+        set(updates);
+
+        // Persist all imported data
+        if (updates.notebooks) await saveNotebooks(updates.notebooks);
+        if (updates.pages) await savePages(updates.pages);
+        if (updates.flashcards) await saveFlashcards(updates.flashcards);
+        if (updates.todos) await saveTodos(updates.todos);
+        if (updates.audioLibrary) await saveAudioLibrary(updates.audioLibrary);
+        if (updates.settings) await saveSetting('userSettings', updates.settings);
+        if (updates.theme) await saveSetting('theme', updates.theme);
+
+        // Reset active IDs if they don't exist anymore
+        const state = get();
+        if (state.activeNotebookId && !state.notebooks.some(n => n.id === state.activeNotebookId)) {
+            set({ activeNotebookId: state.notebooks[0]?.id || null });
+        }
+        if (state.activePageId && !state.pages.some(p => p.id === state.activePageId)) {
+            const nbPages = state.getNotebookPages(state.activeNotebookId || '');
+            set({ activePageId: nbPages[0]?.id || null });
+        }
+    },
 }));
 
 // Initialize from IndexedDB
@@ -567,61 +920,88 @@ export async function initializeStore() {
     const store = useAppStore.getState();
 
     try {
+        // Load settings first
+        const savedSettings = await loadSetting('userSettings');
+        const settings = savedSettings ? { ...DEFAULT_SETTINGS, ...savedSettings } : { ...DEFAULT_SETTINGS };
+
         // Load theme
         const savedTheme = await loadSetting('theme');
-        if (savedTheme) {
-            store.setTheme(savedTheme);
-        }
+        if (savedTheme) store.setTheme(savedTheme);
 
-        // Load notebooks
+        // Load other data
         let notebooks = await loadNotebooks();
         if (notebooks.length === 0) {
-            // First time: create defaults
             notebooks = DEFAULT_NOTEBOOKS;
             await saveNotebooks(notebooks);
         }
 
-        // Load pages
-        let pages = await loadPages();
-
-        // Load flashcards
+        const pages = await loadPages();
         const flashcards = await loadFlashcards();
-
-        // Load todos
         const todos = await loadTodos();
-
-        // Load settings
-        const savedSettings = await loadSetting('userSettings');
-
-        // Check tutorial
+        const audioLibrary = await loadAudioLibrary();
         const tutorialSeen = await loadSetting('tutorialSeen');
+        const rawCategories = (await loadSetting('flashcardCategories')) || [];
+        const flashcardCategories = rawCategories.map((c: any) => typeof c === 'string' ? { name: c } : c);
 
+        // Determine active notebook
+        let activeNotebookId = settings.lastNotebookId;
+        if (!activeNotebookId || !notebooks.some(n => n.id === activeNotebookId)) {
+            activeNotebookId = notebooks.length > 0 ? notebooks[0].id : null;
+        }
+
+        // Determine active page
+        let activePageId = null;
+        let currentPageIndex = 0;
+
+        if (activeNotebookId) {
+            const nbPages = pages.filter(p => p.notebookId === activeNotebookId).sort((a, b) => a.pageNumber - b.pageNumber);
+
+            if (nbPages.length === 0) {
+                const newPage = store.createPage(activeNotebookId);
+                activePageId = newPage.id;
+                currentPageIndex = 0;
+            } else {
+                activePageId = settings.lastPageId;
+
+                // Se o lastPageId for explicitamente null (Dashboard), ou se a página não existir mais
+                if (activePageId === undefined) {
+                    // Primeira vez ou sem registro: pega a primeira página
+                    activePageId = nbPages[0].id;
+                    currentPageIndex = 0;
+                } else if (activePageId === null) {
+                    // Explicitamente Dashboard/Explorar
+                    currentPageIndex = 0;
+                } else if (!nbPages.some(p => p.id === activePageId)) {
+                    // Página não existe mais: pega a primeira
+                    activePageId = nbPages[0].id;
+                    currentPageIndex = 0;
+                } else {
+                    currentPageIndex = nbPages.findIndex(p => p.id === activePageId);
+                }
+            }
+        }
+
+        // Apply state
         useAppStore.setState({
             notebooks,
             pages,
             flashcards,
             todos,
+            audioLibrary,
+            flashcardCategories,
             showTutorial: !tutorialSeen,
-            activeNotebookId: notebooks.length > 0 ? notebooks[0].id : null,
-            settings: savedSettings ? { ...DEFAULT_SETTINGS, ...savedSettings } : { ...DEFAULT_SETTINGS },
+            settings,
+            activeNotebookId,
+            activePageId,
+            showFlashcards: settings.showFlashcards || false,
+            currentPageIndex: currentPageIndex >= 0 ? currentPageIndex : 0
         });
 
-        // If active notebook has no pages, create one
-        if (notebooks.length > 0) {
-            const nbPages = pages.filter(p => p.notebookId === notebooks[0].id);
-            if (nbPages.length === 0) {
-                store.createPage(notebooks[0].id);
-            }
-            // Set active page
-            const updatedPages = useAppStore.getState().pages;
-            const activePages = updatedPages.filter(p => p.notebookId === notebooks[0].id).sort((a, b) => a.pageNumber - b.pageNumber);
-            if (activePages.length > 0) {
-                useAppStore.setState({ activePageId: activePages[0].id });
-            }
-        }
+        // Check for expired levels (48h rule)
+        store.checkFlashcardExpirations();
+
     } catch (err) {
         console.error('Failed to initialize from IndexedDB:', err);
-        // Fallback: use defaults
         useAppStore.setState({ notebooks: DEFAULT_NOTEBOOKS });
         await saveNotebooks(DEFAULT_NOTEBOOKS);
     }

@@ -1,0 +1,105 @@
+{
+    "deck": {
+        "id": "jp_basico_001",
+        "name": "Japonês Básico",
+        "description": "Vocabulário essencial para iniciantes",
+        "language": "ja",
+        "created_at": "2026-02-23",
+        "cards": [
+            {
+                "id": "card_001",
+                "type": "vocabulary",
+                "category": "saudacao",
+                "jlpt_level": "N5",
+                "front": {
+                    "kanji": "今日",
+                    "kana": "きょう",
+                    "romaji": "kyou"
+                },
+                "back": {
+                    "meaning_pt": "hoje",
+                    "meaning_en": "today",
+                    "example": {
+                        "sentence_ja": "今日は寒いです。",
+                        "sentence_kana": "きょうはさむいです。",
+                        "sentence_romaji": "Kyou wa samui desu.",
+                        "sentence_pt": "Hoje está frio."
+                    }
+                },
+                "tags": [
+                    "tempo",
+                    "basico"
+                ],
+                "srs": {
+                    "interval": 1,
+                    "repetitions": 0,
+                    "ease_factor": 2.5,
+                    "next_review": null
+                }
+            },
+            {
+                "id": "card_002",
+                "type": "vocabulary",
+                "category": "saudacao",
+                "jlpt_level": "N5",
+                "front": {
+                    "kanji": "こんにちは",
+                    "kana": "こんにちは",
+                    "romaji": "konnichiwa"
+                },
+                "back": {
+                    "meaning_pt": "olá / boa tarde",
+                    "meaning_en": "hello / good afternoon",
+                    "example": {
+                        "sentence_ja": "田中さん、こんにちは。",
+                        "sentence_kana": "たなかさん、こんにちは。",
+                        "sentence_romaji": "Tanaka-san, konnichiwa.",
+                        "sentence_pt": "Olá, Sr. Tanaka."
+                    }
+                },
+                "tags": [
+                    "cumprimento"
+                ],
+                "srs": {
+                    "interval": 1,
+                    "repetitions": 0,
+                    "ease_factor": 2.5,
+                    "next_review": null
+                }
+            },
+            {
+                "id": "card_003",
+                "type": "kanji",
+                "category": "numeros",
+                "jlpt_level": "N5",
+                "front": {
+                    "kanji": "水",
+                    "kana": "みず",
+                    "romaji": "mizu"
+                },
+                "back": {
+                    "meaning_pt": "água",
+                    "meaning_en": "water",
+                    "onyomi": "スイ",
+                    "kunyomi": "みず",
+                    "example": {
+                        "sentence_ja": "水をください。",
+                        "sentence_kana": "みずをください。",
+                        "sentence_romaji": "Mizu o kudasai.",
+                        "sentence_pt": "Água, por favor."
+                    }
+                },
+                "tags": [
+                    "comida",
+                    "kanji"
+                ],
+                "srs": {
+                    "interval": 1,
+                    "repetitions": 0,
+                    "ease_factor": 2.5,
+                    "next_review": null
+                }
+            }
+        ]
+    }
+}

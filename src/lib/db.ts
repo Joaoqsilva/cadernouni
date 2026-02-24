@@ -2,7 +2,7 @@ import { openDB, type IDBPDatabase } from 'idb';
 import type { Notebook, Page, Flashcard, TodoItem } from '@/types';
 
 const DB_NAME = 'cadernouni-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbInstance: IDBPDatabase | null = null;
 
@@ -10,7 +10,7 @@ async function getDB(): Promise<IDBPDatabase> {
     if (dbInstance) return dbInstance;
 
     dbInstance = await openDB(DB_NAME, DB_VERSION, {
-        upgrade(db) {
+        upgrade(db, oldVersion) {
             // Notebooks store
             if (!db.objectStoreNames.contains('notebooks')) {
                 db.createObjectStore('notebooks', { keyPath: 'id' });
@@ -32,6 +32,10 @@ async function getDB(): Promise<IDBPDatabase> {
             // Settings store
             if (!db.objectStoreNames.contains('settings')) {
                 db.createObjectStore('settings', { keyPath: 'key' });
+            }
+            // Audio Library store
+            if (!db.objectStoreNames.contains('audioLibrary')) {
+                db.createObjectStore('audioLibrary', { keyPath: 'id' });
             }
         },
     });
@@ -98,6 +102,11 @@ export async function saveFlashcards(flashcards: Flashcard[]): Promise<void> {
     await tx.done;
 }
 
+export async function saveFlashcard(flashcard: Flashcard): Promise<void> {
+    const db = await getDB();
+    await db.put('flashcards', flashcard);
+}
+
 export async function loadFlashcards(): Promise<Flashcard[]> {
     const db = await getDB();
     return db.getAll('flashcards');
@@ -115,9 +124,31 @@ export async function saveTodos(todos: TodoItem[]): Promise<void> {
     await tx.done;
 }
 
+export async function saveTodo(todo: TodoItem): Promise<void> {
+    const db = await getDB();
+    await db.put('todos', todo);
+}
+
 export async function loadTodos(): Promise<TodoItem[]> {
     const db = await getDB();
     return db.getAll('todos');
+}
+
+// ===== AUDIO LIBRARY =====
+export async function saveAudioLibrary(items: any[]): Promise<void> {
+    const db = await getDB();
+    const tx = db.transaction('audioLibrary', 'readwrite');
+    const store = tx.objectStore('audioLibrary');
+    await store.clear();
+    for (const item of items) {
+        await store.put(item);
+    }
+    await tx.done;
+}
+
+export async function loadAudioLibrary(): Promise<any[]> {
+    const db = await getDB();
+    return db.getAll('audioLibrary');
 }
 
 // ===== SETTINGS =====
@@ -140,6 +171,7 @@ export async function exportAllData(): Promise<string> {
         pages: await db.getAll('pages'),
         flashcards: await db.getAll('flashcards'),
         todos: await db.getAll('todos'),
+        audioLibrary: await db.getAll('audioLibrary'),
         exportedAt: new Date().toISOString(),
         version: DB_VERSION,
     };
@@ -175,6 +207,13 @@ export async function importData(jsonString: string): Promise<void> {
         const tx = db.transaction('todos', 'readwrite');
         await tx.objectStore('todos').clear();
         for (const item of data.todos) await tx.objectStore('todos').put(item);
+        await tx.done;
+    }
+
+    if (data.audioLibrary) {
+        const tx = db.transaction('audioLibrary', 'readwrite');
+        await tx.objectStore('audioLibrary').clear();
+        for (const item of data.audioLibrary) await tx.objectStore('audioLibrary').put(item);
         await tx.done;
     }
 }
