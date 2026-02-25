@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
     ChevronLeft, ChevronRight, Pencil, PenTool, Eraser, Highlighter,
     Star, Tag, Image, Mic, Type, Undo2, Redo2, ZoomIn, ZoomOut,
@@ -116,20 +117,26 @@ export function BottomToolbar() {
             <Divider />
 
             {/* View mode toggle */}
-            <div style={{ display: 'flex', alignItems: 'center', borderRadius: 8, padding: 2, background: C.surface, border: `1px solid ${C.border}` }}>
+            <div style={{ display: 'flex', alignItems: 'center', borderRadius: 8, padding: 2, background: C.surface, border: `1px solid ${C.border}`, position: 'relative' }}>
                 <button
                     onClick={() => updateSettings({ pageViewMode: 'single' })}
                     title="1 Página"
                     style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         width: 28, height: 28, borderRadius: 6,
-                        border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
-                        background: settings.pageViewMode !== 'dual' ? C.hover : 'transparent',
+                        border: 'none', cursor: 'pointer', transition: 'color 0.2s ease',
+                        background: 'transparent',
                         color: settings.pageViewMode !== 'dual' ? C.text : C.faint,
+                        position: 'relative', zIndex: 1
                     }}
-                    onMouseEnter={e => { if (settings.pageViewMode === 'dual') e.currentTarget.style.background = C.hover; }}
-                    onMouseLeave={e => { if (settings.pageViewMode === 'dual') e.currentTarget.style.background = 'transparent'; }}
                 >
+                    {settings.pageViewMode !== 'dual' && (
+                        <motion.div
+                            layoutId={settings.fluidUI ? "activeViewMode" : undefined}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0 }}
+                            style={{ position: 'absolute', inset: 0, background: C.hover, borderRadius: 6, zIndex: -1 }}
+                        />
+                    )}
                     <FileText size={14} />
                 </button>
                 <button
@@ -138,13 +145,19 @@ export function BottomToolbar() {
                     style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         width: 28, height: 28, borderRadius: 6,
-                        border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
-                        background: settings.pageViewMode === 'dual' ? C.hover : 'transparent',
+                        border: 'none', cursor: 'pointer', transition: 'color 0.2s ease',
+                        background: 'transparent',
                         color: settings.pageViewMode === 'dual' ? C.text : C.faint,
+                        position: 'relative', zIndex: 1
                     }}
-                    onMouseEnter={e => { if (settings.pageViewMode !== 'dual') e.currentTarget.style.background = C.hover; }}
-                    onMouseLeave={e => { if (settings.pageViewMode !== 'dual') e.currentTarget.style.background = 'transparent'; }}
                 >
+                    {settings.pageViewMode === 'dual' && (
+                        <motion.div
+                            layoutId={settings.fluidUI ? "activeViewMode" : undefined}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0 }}
+                            style={{ position: 'absolute', inset: 0, background: C.hover, borderRadius: 6, zIndex: -1 }}
+                        />
+                    )}
                     <Book size={14} />
                 </button>
             </div>
@@ -152,20 +165,26 @@ export function BottomToolbar() {
             <Divider />
 
             {/* Mode toggle */}
-            <div style={{ display: 'flex', alignItems: 'center', borderRadius: 8, padding: 2, background: C.surface, border: `1px solid ${C.border}` }}>
+            <div style={{ display: 'flex', alignItems: 'center', borderRadius: 8, padding: 2, background: C.surface, border: `1px solid ${C.border}`, position: 'relative' }}>
                 <button
                     onClick={() => setEditorMode('write')}
                     style={{
                         display: 'flex', alignItems: 'center', gap: 6,
                         padding: '4px 12px', borderRadius: 6, fontSize: 11, fontWeight: 500,
-                        border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
+                        border: 'none', cursor: 'pointer', transition: 'color 0.2s ease',
                         fontFamily: 'inherit',
-                        background: editorMode === 'write' ? C.hover : 'transparent',
+                        background: 'transparent',
                         color: editorMode === 'write' ? C.text : C.faint,
+                        position: 'relative', zIndex: 1
                     }}
-                    onMouseEnter={e => { if (editorMode !== 'write') e.currentTarget.style.background = C.hover; }}
-                    onMouseLeave={e => { if (editorMode !== 'write') e.currentTarget.style.background = 'transparent'; }}
                 >
+                    {editorMode === 'write' && (
+                        <motion.div
+                            layoutId={settings.fluidUI ? "activeEditorMode" : undefined}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0 }}
+                            style={{ position: 'absolute', inset: 0, background: C.hover, borderRadius: 6, zIndex: -1 }}
+                        />
+                    )}
                     <Type size={13} /> Texto
                 </button>
                 <button
@@ -173,14 +192,20 @@ export function BottomToolbar() {
                     style={{
                         display: 'flex', alignItems: 'center', gap: 6,
                         padding: '4px 12px', borderRadius: 6, fontSize: 11, fontWeight: 500,
-                        border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
+                        border: 'none', cursor: 'pointer', transition: 'color 0.2s ease',
                         fontFamily: 'inherit',
-                        background: editorMode === 'draw' ? C.hover : 'transparent',
+                        background: 'transparent',
                         color: editorMode === 'draw' ? C.text : C.faint,
+                        position: 'relative', zIndex: 1
                     }}
-                    onMouseEnter={e => { if (editorMode !== 'draw') e.currentTarget.style.background = C.hover; }}
-                    onMouseLeave={e => { if (editorMode !== 'draw') e.currentTarget.style.background = 'transparent'; }}
                 >
+                    {editorMode === 'draw' && (
+                        <motion.div
+                            layoutId={settings.fluidUI ? "activeEditorMode" : undefined}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0 }}
+                            style={{ position: 'absolute', inset: 0, background: C.hover, borderRadius: 6, zIndex: -1 }}
+                        />
+                    )}
                     <PenTool size={13} /> Desenho
                 </button>
             </div>
@@ -224,28 +249,38 @@ export function BottomToolbar() {
                                 onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
                                 onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
                             />
-                            {showColorPicker && (
-                                <div style={{
-                                    position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%', transform: 'translateX(-50%)',
-                                    display: 'flex', gap: 6, padding: 10, borderRadius: 12,
-                                    background: C.surface, border: `1px solid ${C.border}`,
-                                }}>
-                                    {DRAWING_COLORS.map(color => (
-                                        <button
-                                            key={color}
-                                            onClick={() => { setDrawingColor(color); setShowColorPicker(false); }}
-                                            style={{
-                                                width: 20, height: 20, borderRadius: '50%', border: 'none',
-                                                background: color, cursor: 'pointer', padding: 0,
-                                                transition: 'transform 0.2s ease',
-                                                boxShadow: drawingColor === color ? `0 0 0 2px ${C.primary}` : 'none',
-                                            }}
-                                            onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.25)')}
-                                            onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
-                                        />
-                                    ))}
-                                </div>
-                            )}
+                            <AnimatePresence>
+                                {showColorPicker && (
+                                    <motion.div
+                                        initial={{ opacity: 0, scale: 0.9, y: 10, x: '-50%' }}
+                                        animate={{ opacity: 1, scale: 1, y: 0, x: '-50%' }}
+                                        exit={{ opacity: 0, scale: 0.9, y: 10, x: '-50%' }}
+                                        transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0.15 }}
+                                        style={{
+                                            position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%',
+                                            display: 'flex', gap: 6, padding: 10, borderRadius: 12,
+                                            background: C.surface, border: `1px solid ${C.border}`,
+                                            boxShadow: '0 8px 16px rgba(0,0,0,0.15)',
+                                            zIndex: 100
+                                        }}
+                                    >
+                                        {DRAWING_COLORS.map(color => (
+                                            <button
+                                                key={color}
+                                                onClick={() => { setDrawingColor(color); setShowColorPicker(false); }}
+                                                style={{
+                                                    width: 20, height: 20, borderRadius: '50%', border: 'none',
+                                                    background: color, cursor: 'pointer', padding: 0,
+                                                    transition: 'transform 0.2s ease',
+                                                    boxShadow: drawingColor === color ? `0 0 0 2px ${C.primary}` : 'none',
+                                                }}
+                                                onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.25)')}
+                                                onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                                            />
+                                        ))}
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
                         </div>
 
                         {/* Pen size */}
@@ -258,31 +293,41 @@ export function BottomToolbar() {
                             >
                                 <div style={{ width: Math.max(4, penSize * 2), height: Math.max(4, penSize * 2), borderRadius: '50%', background: 'currentColor' }} />
                             </button>
-                            {showPenSize && (
-                                <div style={{
-                                    position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%', transform: 'translateX(-50%)',
-                                    display: 'flex', gap: 8, padding: 10, borderRadius: 12,
-                                    background: C.surface, border: `1px solid ${C.border}`,
-                                }}>
-                                    {PEN_SIZES.map(s => (
-                                        <button
-                                            key={s.value}
-                                            onClick={() => { setPenSize(s.value); setShowPenSize(false); }}
-                                            title={s.name}
-                                            style={{
-                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                width: 28, height: 28, borderRadius: 8, border: 'none',
-                                                background: penSize === s.value ? C.hover : 'transparent',
-                                                cursor: 'pointer', transition: 'all 0.2s ease', padding: 0,
-                                            }}
-                                            onMouseEnter={e => { if (penSize !== s.value) e.currentTarget.style.background = C.hover; }}
-                                            onMouseLeave={e => { if (penSize !== s.value) e.currentTarget.style.background = 'transparent'; }}
-                                        >
-                                            <div style={{ width: Math.max(3, s.value * 2), height: Math.max(3, s.value * 2), borderRadius: '50%', background: C.text }} />
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                            <AnimatePresence>
+                                {showPenSize && (
+                                    <motion.div
+                                        initial={{ opacity: 0, scale: 0.9, y: 10, x: '-50%' }}
+                                        animate={{ opacity: 1, scale: 1, y: 0, x: '-50%' }}
+                                        exit={{ opacity: 0, scale: 0.9, y: 10, x: '-50%' }}
+                                        transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0.15 }}
+                                        style={{
+                                            position: 'absolute', bottom: '100%', marginBottom: 8, left: '50%',
+                                            display: 'flex', gap: 8, padding: 10, borderRadius: 12,
+                                            background: C.surface, border: `1px solid ${C.border}`,
+                                            boxShadow: '0 8px 16px rgba(0,0,0,0.15)',
+                                            zIndex: 100
+                                        }}
+                                    >
+                                        {PEN_SIZES.map(s => (
+                                            <button
+                                                key={s.value}
+                                                onClick={() => { setPenSize(s.value); setShowPenSize(false); }}
+                                                title={s.name}
+                                                style={{
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                    width: 28, height: 28, borderRadius: 8, border: 'none',
+                                                    background: penSize === s.value ? C.hover : 'transparent',
+                                                    cursor: 'pointer', transition: 'all 0.2s ease', padding: 0,
+                                                }}
+                                                onMouseEnter={e => { if (penSize !== s.value) e.currentTarget.style.background = C.hover; }}
+                                                onMouseLeave={e => { if (penSize !== s.value) e.currentTarget.style.background = 'transparent'; }}
+                                            >
+                                                <div style={{ width: Math.max(3, s.value * 2), height: Math.max(3, s.value * 2), borderRadius: '50%', background: C.text }} />
+                                            </button>
+                                        ))}
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
                         </div>
                     </>
                 )
@@ -311,37 +356,47 @@ export function BottomToolbar() {
                 >
                     <Tag size={14} />
                 </button>
-                {showTags && (
-                    <div style={{
-                        position: 'absolute', bottom: '100%', marginBottom: 8, right: 0,
-                        display: 'flex', gap: 6, padding: 10, borderRadius: 12,
-                        background: C.surface, border: `1px solid ${C.border}`,
-                    }}>
-                        {TAG_TYPES.map(tag => (
-                            <button
-                                key={tag.value}
-                                onClick={() => toggleTag(tag.value)}
-                                style={{
-                                    padding: '4px 10px', fontSize: 10, fontWeight: 500,
-                                    borderRadius: 6, border: 'none', cursor: 'pointer',
-                                    transition: 'all 0.2s ease', fontFamily: 'inherit',
-                                    opacity: activePage.tags.includes(tag.value) ? 1 : 0.5,
-                                    transform: activePage.tags.includes(tag.value) ? 'scale(1.05)' : 'scale(1)',
-                                    background: tag.value === 'exam' ? 'rgba(239,68,68,0.1)' :
-                                        tag.value === 'reading' ? 'rgba(76,141,255,0.1)' :
-                                            tag.value === 'important' ? 'rgba(251,191,36,0.1)' :
-                                                'rgba(52,211,153,0.1)',
-                                    color: tag.value === 'exam' ? '#F87171' :
-                                        tag.value === 'reading' ? '#6BA3FF' :
-                                            tag.value === 'important' ? '#FBBF24' :
-                                                '#34D399',
-                                }}
-                            >
-                                {tag.name}
-                            </button>
-                        ))}
-                    </div>
-                )}
+                <AnimatePresence>
+                    {showTags && (
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.9, y: 10 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.9, y: 10 }}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 500, damping: 30 } : { duration: 0.15 }}
+                            style={{
+                                position: 'absolute', bottom: '100%', marginBottom: 8, right: 0,
+                                display: 'flex', gap: 6, padding: 10, borderRadius: 12,
+                                background: C.surface, border: `1px solid ${C.border}`,
+                                boxShadow: '0 8px 16px rgba(0,0,0,0.15)',
+                                zIndex: 100
+                            }}
+                        >
+                            {TAG_TYPES.map(tag => (
+                                <button
+                                    key={tag.value}
+                                    onClick={() => toggleTag(tag.value)}
+                                    style={{
+                                        padding: '4px 10px', fontSize: 10, fontWeight: 500,
+                                        borderRadius: 6, border: 'none', cursor: 'pointer',
+                                        transition: 'all 0.2s ease', fontFamily: 'inherit',
+                                        opacity: activePage.tags.includes(tag.value) ? 1 : 0.5,
+                                        transform: activePage.tags.includes(tag.value) ? 'scale(1.05)' : 'scale(1)',
+                                        background: tag.value === 'exam' ? 'rgba(239,68,68,0.1)' :
+                                            tag.value === 'reading' ? 'rgba(76,141,255,0.1)' :
+                                                tag.value === 'important' ? 'rgba(251,191,36,0.1)' :
+                                                    'rgba(52,211,153,0.1)',
+                                        color: tag.value === 'exam' ? '#F87171' :
+                                            tag.value === 'reading' ? '#6BA3FF' :
+                                                tag.value === 'important' ? '#FBBF24' :
+                                                    '#34D399',
+                                    }}
+                                >
+                                    {tag.name}
+                                </button>
+                            ))}
+                        </motion.div>
+                    )}
+                </AnimatePresence>
             </div>
 
             <Divider />

@@ -521,7 +521,7 @@ export function StudyGameView() {
     if (view === 'study' && studyCards.length > 0) {
         return (
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100%', width: '100%', background: C.bg, overflowY: 'auto' }}>
-                <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', padding: '40px 30px', flex: 1 }}>
+                <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', padding: '3rem 5vw', flex: 1 }}>
                     <GameStudySession cards={studyCards} onExit={() => setView('map')} />
                 </div>
             </div>
@@ -573,7 +573,7 @@ export function StudyGameView() {
 
     return (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100%', width: '100%', background: C.bg, overflowY: 'auto' }}>
-            <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', padding: '40px 30px' }}>
+            <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', padding: '3rem 5vw' }}>
 
                 {/* Header */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>

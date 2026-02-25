@@ -156,6 +156,7 @@ export interface UserSettings {
     autoPlayBackAudio?: boolean;
     pageViewMode?: 'single' | 'dual';
     devMode?: boolean;
+    fluidUI?: boolean;
 }
 
 export interface AppState {

@@ -20,6 +20,7 @@ const DEFAULT_SETTINGS: UserSettings = {
     autoPlayBackAudio: true,
     pageViewMode: 'single',
     devMode: false,
+    fluidUI: false,
 };
 import { generateId, stripHtml } from '@/lib/utils';
 import { saveNotebooks, savePages, savePage, saveFlashcards, saveFlashcard, deleteFlashcardFromDB, bulkDeleteFlashcardsFromDB, bulkSaveFlashcards, saveTodos, saveTodo, saveSetting, loadNotebooks, loadPages, loadFlashcards, loadTodos, loadSetting, saveAudioLibrary, loadAudioLibrary } from '@/lib/db';

@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
     ChevronRight, ChevronLeft, ChevronDown, Star, Plus, Trash2,
     FileText, FolderPlus, Hash, Pencil, GripVertical,
@@ -234,7 +235,8 @@ export function Sidebar() {
         updatePage, deletePage, updateSection, deleteSection,
         reorderPages, reorderRootItems, createNotebook, setShowSettings, performSearch,
         showFlashcards, setShowFlashcards,
-        showStudyGame, setShowStudyGame
+        showStudyGame, setShowStudyGame,
+        settings
     } = useAppStore();
 
     const [expandedNotebooks, setExpandedNotebooks] = useState<Set<string>>(new Set());
@@ -483,28 +485,38 @@ export function Sidebar() {
                         <span style={{ fontSize: '11px', fontWeight: 600, color: C.textFaint, textTransform: 'uppercase', letterSpacing: '1.5px' }}>Principal</span>
                         {isPrincipalOpen ? <ChevronDown size={14} color={C.textFaint} /> : <ChevronRight size={14} color={C.textFaint} />}
                     </div>
-                    {isPrincipalOpen && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            <QuickLink
-                                icon={<Compass size={18} />}
-                                label="Explorar"
-                                count={0}
-                                active={activePrincipalLink === 'Explorar' && !activePageId && !showFlashcards && !showStudyGame}
-                                onClick={() => {
-                                    setActivePrincipalLink('Explorar');
-                                    setSearchQuery('');
-                                    performSearch('');
-                                    setShowFlashcards(false);
-                                    setShowStudyGame(false);
-                                    setActivePage(null as any);
-                                }}
-                            />
-                            <QuickLink icon={<Clock size={18} />} label="Recentes" count={0} active={showRecentsModal} onClick={() => setShowRecentsModal(true)} />
-                            <QuickLink icon={<Star size={18} />} label="Favoritos" count={starredCount} active={showStarredModal} onClick={() => setShowStarredModal(true)} />
-                            <QuickLink icon={<Layers size={18} />} label="Flashcards" count={0} active={showFlashcards} onClick={() => setShowFlashcards(true)} />
-                            {/* <QuickLink icon={<Gamepad2 size={18} />} label="Modo Jogo" count={0} active={showStudyGame} onClick={() => setShowStudyGame(true)} /> */}
-                        </div>
-                    )}
+                    <AnimatePresence initial={false}>
+                        {isPrincipalOpen && (
+                            <motion.div
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: 'auto', opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={settings.fluidUI ? { opacity: { duration: 0.2 }, height: { type: 'spring', stiffness: 450, damping: 30 } } : { duration: 0.15, ease: 'easeOut' }}
+                                style={{ overflow: 'hidden' }}
+                            >
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingBottom: '4px' }}>
+                                    <QuickLink
+                                        icon={<Compass size={18} />}
+                                        label="Explorar"
+                                        count={0}
+                                        active={activePrincipalLink === 'Explorar' && !activePageId && !showFlashcards && !showStudyGame}
+                                        onClick={() => {
+                                            setActivePrincipalLink('Explorar');
+                                            setSearchQuery('');
+                                            performSearch('');
+                                            setShowFlashcards(false);
+                                            setShowStudyGame(false);
+                                            setActivePage(null as any);
+                                        }}
+                                    />
+                                    <QuickLink icon={<Clock size={18} />} label="Recentes" count={0} active={showRecentsModal} onClick={() => setShowRecentsModal(true)} />
+                                    <QuickLink icon={<Star size={18} />} label="Favoritos" count={starredCount} active={showStarredModal} onClick={() => setShowStarredModal(true)} />
+                                    <QuickLink icon={<Layers size={18} />} label="Flashcards" count={0} active={showFlashcards} onClick={() => setShowFlashcards(true)} />
+                                    {/* <QuickLink icon={<Gamepad2 size={18} />} label="Modo Jogo" count={0} active={showStudyGame} onClick={() => setShowStudyGame(true)} /> */}
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                 </div>
 
                 {/* ── Notebooks + Pages scrollable area ── */}
@@ -713,98 +725,103 @@ export function Sidebar() {
                 </div>
             </aside>
 
-            {pageMenu && (
-                <div
-                    style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 100 }}
-                    onClick={() => setPageMenu(null)}
-                >
+            <AnimatePresence>
+                {pageMenu && (
                     <div
-                        style={{
-                            position: 'fixed',
-                            top: pageMenu.y,
-                            left: pageMenu.x,
-                            background: C.bg,
-                            border: `1px solid ${C.border}`,
-                            borderRadius: '12px',
-                            boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
-                            padding: '6px',
-                            minWidth: '180px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '2px',
-                            animation: 'fade-in-up 0.2s ease',
-                        }}
-                        onClick={e => e.stopPropagation()}
+                        style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 100 }}
+                        onClick={() => setPageMenu(null)}
                     >
-                        <button
-                            onClick={() => {
-                                const p = createPage(pageMenu.notebookId, undefined, 'default');
-                                setActivePage(p.id);
-                                setShowFlashcards(false);
-                                setShowStudyGame(false);
-                                setPageMenu(null);
-                            }}
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95, y: 5 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.95, y: 5 }}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 25 } : { duration: 0.15, ease: 'easeOut' }}
                             style={{
-                                display: 'flex', alignItems: 'center', gap: '10px',
-                                padding: '10px 12px', borderRadius: '8px', border: 'none',
-                                background: 'transparent', color: C.text, fontSize: '13px',
-                                textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
-                                width: '100%', fontWeight: 500,
+                                position: 'fixed',
+                                top: pageMenu.y,
+                                left: pageMenu.x,
+                                background: C.bg,
+                                border: `1px solid ${C.border}`,
+                                borderRadius: '12px',
+                                boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
+                                padding: '6px',
+                                minWidth: '180px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '2px',
                             }}
-                            className="hover:bg-hover"
-                            onMouseEnter={e => e.currentTarget.style.background = C.hover}
-                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            onClick={e => e.stopPropagation()}
                         >
-                            <FileText size={16} style={{ color: C.textFaint }} />
-                            <span>Página Padrão</span>
-                        </button>
-                        <button
-                            onClick={() => {
-                                const p = createPage(pageMenu.notebookId, undefined, 'cornell');
-                                setActivePage(p.id);
-                                setShowFlashcards(false);
-                                setShowStudyGame(false);
-                                setPageMenu(null);
-                            }}
-                            style={{
-                                display: 'flex', alignItems: 'center', gap: '10px',
-                                padding: '10px 12px', borderRadius: '8px', border: 'none',
-                                background: 'transparent', color: C.text, fontSize: '13px',
-                                textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
-                                width: '100%', fontWeight: 500,
-                            }}
-                            className="hover:bg-hover"
-                            onMouseEnter={e => e.currentTarget.style.background = C.hover}
-                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                        >
-                            <GraduationCap size={16} style={{ color: C.primary }} />
-                            <span>Método Cornell</span>
-                        </button>
-                        <button
-                            onClick={() => {
-                                const p = createPage(pageMenu.notebookId, undefined, 'japanese');
-                                setActivePage(p.id);
-                                setShowFlashcards(false);
-                                setShowStudyGame(false);
-                                setPageMenu(null);
-                            }}
-                            style={{
-                                display: 'flex', alignItems: 'center', gap: '10px',
-                                padding: '10px 12px', borderRadius: '8px', border: 'none',
-                                background: 'transparent', color: C.text, fontSize: '13px',
-                                textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
-                                width: '100%', fontWeight: 500,
-                            }}
-                            className="hover:bg-hover"
-                            onMouseEnter={e => e.currentTarget.style.background = C.hover}
-                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                        >
-                            <span style={{ fontSize: 16 }}>🇯🇵</span>
-                            <span>Caderno de Japonês</span>
-                        </button>
+                            <button
+                                onClick={() => {
+                                    const p = createPage(pageMenu.notebookId, undefined, 'default');
+                                    setActivePage(p.id);
+                                    setShowFlashcards(false);
+                                    setShowStudyGame(false);
+                                    setPageMenu(null);
+                                }}
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: '10px',
+                                    padding: '10px 12px', borderRadius: '8px', border: 'none',
+                                    background: 'transparent', color: C.text, fontSize: '13px',
+                                    textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
+                                    width: '100%', fontWeight: 500,
+                                }}
+                                className="hover:bg-hover"
+                                onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            >
+                                <FileText size={16} style={{ color: C.textFaint }} />
+                                <span>Página Padrão</span>
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const p = createPage(pageMenu.notebookId, undefined, 'cornell');
+                                    setActivePage(p.id);
+                                    setShowFlashcards(false);
+                                    setShowStudyGame(false);
+                                    setPageMenu(null);
+                                }}
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: '10px',
+                                    padding: '10px 12px', borderRadius: '8px', border: 'none',
+                                    background: 'transparent', color: C.text, fontSize: '13px',
+                                    textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
+                                    width: '100%', fontWeight: 500,
+                                }}
+                                className="hover:bg-hover"
+                                onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            >
+                                <GraduationCap size={16} style={{ color: C.primary }} />
+                                <span>Método Cornell</span>
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const p = createPage(pageMenu.notebookId, undefined, 'japanese');
+                                    setActivePage(p.id);
+                                    setShowFlashcards(false);
+                                    setShowStudyGame(false);
+                                    setPageMenu(null);
+                                }}
+                                style={{
+                                    display: 'flex', alignItems: 'center', gap: '10px',
+                                    padding: '10px 12px', borderRadius: '8px', border: 'none',
+                                    background: 'transparent', color: C.text, fontSize: '13px',
+                                    textAlign: 'left', cursor: 'pointer', transition: 'background 0.2s ease',
+                                    width: '100%', fontWeight: 500,
+                                }}
+                                className="hover:bg-hover"
+                                onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            >
+                                <span style={{ fontSize: 16 }}>🇯🇵</span>
+                                <span>Caderno de Japonês</span>
+                            </button>
+                        </motion.div>
                     </div>
-                </div>
-            )}
+                )}
+            </AnimatePresence>
 
             {showAllNotebooksModal && (
                 <div style={{
@@ -1578,26 +1595,50 @@ function ActionBtn({ onClick, icon, label }: { onClick: () => void; icon: React.
 }
 
 function QuickLink({ icon, label, count, active, onClick }: { icon: React.ReactNode; label: string; count: number; active?: boolean; onClick?: () => void }) {
+    const { settings } = useAppStore();
     const base: React.CSSProperties = {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '0 12px', height: '40px', borderRadius: '10px',
-        cursor: 'pointer', transition: 'all 0.2s ease', position: 'relative',
-        background: active ? C.primaryDim : 'transparent',
-        borderLeft: active ? `3px solid ${C.primary}` : '3px solid transparent',
+        cursor: 'pointer', transition: 'color 0.2s ease', position: 'relative',
+        background: 'transparent',
     };
     return (
         <div
             style={base}
             onClick={onClick}
-            onMouseEnter={e => { if (!active) e.currentTarget.style.background = C.hover; }}
-            onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent'; }}
+            onMouseEnter={e => {
+                if (!active) {
+                    e.currentTarget.style.background = C.hover;
+                    const textEl = e.currentTarget.querySelector('.quicklink-text') as HTMLElement;
+                    if (textEl) textEl.style.color = C.text;
+                }
+            }}
+            onMouseLeave={e => {
+                if (!active) {
+                    e.currentTarget.style.background = 'transparent';
+                    const textEl = e.currentTarget.querySelector('.quicklink-text') as HTMLElement;
+                    if (textEl) textEl.style.color = C.muted;
+                }
+            }}
         >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: active ? C.primary : C.muted, transition: 'color 0.2s ease' }}>
+            {active && (
+                <motion.div
+                    layoutId={settings.fluidUI ? "activeSidebarQuickLink" : undefined}
+                    initial={false}
+                    transition={settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 35 } : { duration: 0 }}
+                    style={{
+                        position: 'absolute', inset: 0,
+                        background: C.primaryDim, borderLeft: `3px solid ${C.primary}`, borderRadius: '10px', zIndex: -1
+                    }}
+                />
+            )}
+            <div className="quicklink-text" style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: '10px', color: active ? C.primary : C.muted, transition: 'color 0.2s ease' }}>
                 {icon}
                 <span style={{ fontSize: '14px', fontWeight: 500 }}>{label}</span>
             </div>
             {count > 0 && (
                 <span style={{
+                    position: 'relative', zIndex: 1,
                     fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '6px',
                     background: active ? 'rgba(76,141,255,0.18)' : 'rgba(255,255,255,0.06)',
                     color: active ? C.primary : C.textFaint,

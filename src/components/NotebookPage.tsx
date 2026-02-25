@@ -32,6 +32,18 @@ export function NotebookPage() {
         notebooks, setShowFlashcards
     } = useAppStore();
 
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [containerWidth, setContainerWidth] = useState(0);
+
+    useEffect(() => {
+        if (!containerRef.current) return;
+        const resizeObserver = new ResizeObserver((entries) => {
+            if (entries[0]) setContainerWidth(entries[0].contentRect.width);
+        });
+        resizeObserver.observe(containerRef.current);
+        return () => resizeObserver.disconnect();
+    }, []);
+
     const notebookPages = activeNotebookId ? getNotebookPages(activeNotebookId) : [];
     const activePage = pages.find(p => p.id === activePageId);
 
@@ -59,13 +71,13 @@ export function NotebookPage() {
                     width: '100%',
                     maxWidth: '1200px',
                     margin: '0 auto',
-                    padding: '60px 40px',
+                    padding: '3rem 5vw',
                     position: 'relative',
                     zIndex: 1
                 }}>
                     {/* Header Section */}
-                    <div style={{ marginBottom: '48px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '12px' }}>
+                    <div style={{ marginBottom: '3rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.75rem' }}>
                             <div style={{
                                 width: '48px', height: '48px', borderRadius: '14px',
                                 background: 'white', display: 'flex', alignItems: 'center',
@@ -87,7 +99,7 @@ export function NotebookPage() {
                     {/* Stats Row */}
                     <div style={{
                         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                        gap: '20px', marginBottom: '48px'
+                        gap: '1.5rem', marginBottom: '3rem'
                     }}>
                         <StatCard
                             icon={<Brain size={20} color={C.primary} />}
@@ -111,10 +123,10 @@ export function NotebookPage() {
                         />
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '40px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '2.5rem' }}>
                         {/* Tasks Column */}
-                        <div>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
+                        <div style={{ flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
                                 <h2 style={{ fontSize: '1.25rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px' }}>
                                     <Sparkles size={20} color={C.primary} /> Próximas Tarefas
                                 </h2>
@@ -212,18 +224,6 @@ export function NotebookPage() {
     const leftPage = notebookPages[leftPageIndex];
     const rightPage = isDual ? notebookPages[rightPageIndex] : null;
 
-    const containerRef = useRef<HTMLDivElement>(null);
-    const [containerWidth, setContainerWidth] = useState(0);
-
-    useEffect(() => {
-        if (!containerRef.current) return;
-        const resizeObserver = new ResizeObserver((entries) => {
-            if (entries[0]) setContainerWidth(entries[0].contentRect.width);
-        });
-        resizeObserver.observe(containerRef.current);
-        return () => resizeObserver.disconnect();
-    }, []);
-
     const notebookWidth = isDual ? (800 * 2 + 40) : 800;
     const padding = 40;
     const autoScale = containerWidth > 0 ? (containerWidth - padding) / notebookWidth : 1;
@@ -277,8 +277,13 @@ export function NotebookPage() {
     return (
         <div
             ref={containerRef}
-            className="flex-1 overflow-auto flex justify-center py-8 px-4"
-            style={{ background: 'var(--bg)' }}
+            className="flex-1 overflow-auto py-8 px-4"
+            style={{
+                background: 'var(--bg)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center'
+            }}
             onWheel={e => {
                 if (e.ctrlKey) {
                     e.preventDefault();
@@ -291,11 +296,12 @@ export function NotebookPage() {
                 className="relative animate-fade-in-up"
                 style={{
                     transform: `scale(${displayZoom})`,
-                    transformOrigin: 'top center',
+                    transformOrigin: 'center center',
                     transition: 'transform 200ms ease',
                     display: 'flex',
-                    alignItems: 'flex-start',
-                    justifyContent: 'center'
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    margin: 'auto'
                 }}
             >
                 <div

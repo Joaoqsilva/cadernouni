@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
     Search, Plus, BookOpen, Download, Upload, Moon, Sun,
     ChevronDown, ListTodo, Layers, Presentation, X, Menu
@@ -30,7 +31,8 @@ export function TopBar() {
     const {
         theme, setTheme, toggleTheme, activeNotebookId, notebooks, updateNotebook,
         createNotebook, setShowFlashcards, setShowTodos, setShowPresentation,
-        searchQuery, setSearchQuery, performSearch, toggleSidebar, sidebarOpen
+        searchQuery, setSearchQuery, performSearch, toggleSidebar, sidebarOpen,
+        settings
     } = useAppStore();
 
     const [showThemeSelector, setShowThemeSelector] = useState(false);
@@ -200,54 +202,58 @@ export function TopBar() {
 
             {/* Search */}
             <div style={{ position: 'relative' }}>
-                {searchOpen ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <input
-                            ref={searchRef}
-                            autoFocus
-                            className="electron-no-drag"
-                            style={{
-                                background: C.surface, border: `1px solid ${C.border}`,
-                                borderRadius: 8, padding: '6px 12px', fontSize: '0.875rem',
-                                color: C.text, width: 220, outline: 'none',
-                                transition: 'border-color 0.2s ease', fontFamily: 'inherit',
-                            }}
-                            placeholder="Buscar em tudo... (Ctrl+K)"
-                            value={searchQuery}
-                            onChange={e => handleSearch(e.target.value)}
-                            onFocus={e => (e.currentTarget.style.borderColor = C.primary)}
-                            onBlur={e => { e.currentTarget.style.borderColor = C.border; if (!searchQuery) setSearchOpen(false); }}
-                            onKeyDown={e => { if (e.key === 'Escape') { setSearchQuery(''); setSearchOpen(false); } }}
-                        />
-                        <button
-                            className="electron-no-drag"
-                            onClick={() => { setSearchQuery(''); setSearchOpen(false); }}
-                            style={{ ...iconBtnStyle(C.muted), width: 28, height: 28 }}
-                            onMouseEnter={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.background = C.hover; }}
-                            onMouseLeave={e => { e.currentTarget.style.color = C.muted; e.currentTarget.style.background = 'transparent'; }}
+                <AnimatePresence mode="wait">
+                    {searchOpen ? (
+                        <motion.div
+                            key="search-input"
+                            initial={{ width: 0, opacity: 0 }}
+                            animate={{ width: 220, opacity: 1 }}
+                            exit={{ width: 0, opacity: 0 }}
+                            transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                            style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}
                         >
-                            <X size={14} />
-                        </button>
-                    </div>
-                ) : (
-                    <button
-                        className="electron-no-drag"
-                        onClick={() => setSearchOpen(true)}
-                        style={{
-                            display: 'flex', alignItems: 'center', gap: '8px',
-                            padding: '6px 12px', borderRadius: 8, fontSize: '0.75rem',
-                            color: C.faint, background: C.surface,
-                            border: `1px solid ${C.border}`, cursor: 'pointer',
-                            transition: 'all 0.2s ease', fontFamily: 'inherit',
-                        }}
-                        onMouseEnter={e => { e.currentTarget.style.background = C.hover; e.currentTarget.style.color = C.muted; }}
-                        onMouseLeave={e => { e.currentTarget.style.background = C.surface; e.currentTarget.style.color = C.faint; }}
-                    >
-                        <Search size={13} />
-                        <span>Buscar</span>
-                        <kbd style={{ marginLeft: 8, padding: '2px 6px', borderRadius: 4, fontSize: 10, background: 'rgba(255,255,255,0.06)' }}>⌘K</kbd>
-                    </button>
-                )}
+                            <input
+                                ref={searchRef}
+                                autoFocus
+                                className="electron-no-drag"
+                                style={{
+                                    background: C.surface, border: `1px solid ${C.border}`,
+                                    borderRadius: 8, padding: '6px 12px', fontSize: '0.875rem',
+                                    color: C.text, width: 220, outline: 'none',
+                                    transition: 'border-color 0.2s ease', fontFamily: 'inherit',
+                                }}
+                                placeholder="Buscar em tudo... (Ctrl+K)"
+                                value={searchQuery}
+                                onChange={e => handleSearch(e.target.value)}
+                                onFocus={e => (e.currentTarget.style.borderColor = C.primary)}
+                                onBlur={e => { e.currentTarget.style.borderColor = C.border; if (!searchQuery) setSearchOpen(false); }}
+                                onKeyDown={e => { if (e.key === 'Escape') { setSearchQuery(''); setSearchOpen(false); } }}
+                            />
+                        </motion.div>
+                    ) : (
+                        <motion.button
+                            key="search-button"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            className="electron-no-drag"
+                            onClick={() => setSearchOpen(true)}
+                            style={{
+                                display: 'flex', alignItems: 'center', gap: '8px',
+                                padding: '6px 12px', borderRadius: 8, fontSize: '0.75rem',
+                                color: C.faint, background: C.surface,
+                                border: `1px solid ${C.border}`, cursor: 'pointer',
+                                transition: 'all 0.2s ease', fontFamily: 'inherit',
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.background = C.hover; e.currentTarget.style.color = C.muted; }}
+                            onMouseLeave={e => { e.currentTarget.style.background = C.surface; e.currentTarget.style.color = C.faint; }}
+                        >
+                            <Search size={13} />
+                            <span>Buscar</span>
+                            <kbd style={{ marginLeft: 8, padding: '2px 6px', borderRadius: 4, fontSize: 10, background: 'rgba(255,255,255,0.06)' }}>⌘K</kbd>
+                        </motion.button>
+                    )}
+                </AnimatePresence>
             </div>
 
             {/* Action buttons */}
@@ -316,43 +322,51 @@ export function TopBar() {
                     {theme === 'light' || theme === 'sepia' || theme === 'snow' || theme === 'pearl' || theme === 'silver' ? <Sun size={16} /> : <Moon size={16} />}
                 </button>
 
-                {showThemeSelector && (
-                    <>
-                        <div
-                            style={{ position: 'fixed', inset: 0, zIndex: 998 }}
-                            onClick={() => setShowThemeSelector(false)}
-                        />
-                        <div style={{
-                            position: 'absolute', top: 'calc(100% + 10px)', right: 0,
-                            width: '260px', background: C.bg, border: `1px solid ${C.border}`,
-                            borderRadius: '16px', boxShadow: '0 10px 40px rgba(0,0,0,0.15)',
-                            padding: '12px', zIndex: 999, animation: 'scaleIn 0.2s ease-out',
-                        }}>
-                            <div style={{ fontSize: '11px', fontWeight: 700, color: C.faint, textTransform: 'uppercase', marginBottom: '10px', padding: '0 4px', letterSpacing: '0.5px' }}>
-                                Selecionar Tema
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                                {THEMES.map(t => (
-                                    <button
-                                        key={t.id}
-                                        onClick={() => setTheme(t.id)}
-                                        style={{
-                                            display: 'flex', alignItems: 'center', gap: '10px',
-                                            padding: '8px', borderRadius: '10px', border: `1.5px solid ${theme === t.id ? C.primary : 'transparent'}`,
-                                            background: theme === t.id ? C.primaryDim : C.surface,
-                                            cursor: 'pointer', transition: 'all 0.2s', textAlign: 'left',
-                                        }}
-                                        onMouseEnter={e => { if (theme !== t.id) e.currentTarget.style.background = C.hover; }}
-                                        onMouseLeave={e => { if (theme !== t.id) e.currentTarget.style.background = C.surface; }}
-                                    >
-                                        <div style={{ width: '18px', height: '18px', borderRadius: '4px', background: t.color, border: '1px solid rgba(128,128,128,0.2)' }} />
-                                        <span style={{ fontSize: '13px', color: theme === t.id ? C.primary : C.text, fontWeight: theme === t.id ? 600 : 400 }}>{t.name}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    </>
-                )}
+                <AnimatePresence>
+                    {showThemeSelector && (
+                        <>
+                            <div
+                                style={{ position: 'fixed', inset: 0, zIndex: 998 }}
+                                onClick={() => setShowThemeSelector(false)}
+                            />
+                            <motion.div
+                                initial={{ opacity: 0, scale: 0.9, y: -10 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.9, y: -10 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 25 } : { duration: 0.15 }}
+                                style={{
+                                    position: 'absolute', top: 'calc(100% + 10px)', right: 0,
+                                    width: '260px', background: C.bg, border: `1px solid ${C.border}`,
+                                    borderRadius: '16px', boxShadow: '0 10px 40px rgba(0,0,0,0.15)',
+                                    padding: '12px', zIndex: 999,
+                                }}
+                            >
+                                <div style={{ fontSize: '11px', fontWeight: 700, color: C.faint, textTransform: 'uppercase', marginBottom: '10px', padding: '0 4px', letterSpacing: '0.5px' }}>
+                                    Selecionar Tema
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                                    {THEMES.map(t => (
+                                        <button
+                                            key={t.id}
+                                            onClick={() => setTheme(t.id)}
+                                            style={{
+                                                display: 'flex', alignItems: 'center', gap: '10px',
+                                                padding: '8px', borderRadius: '10px', border: `1.5px solid ${theme === t.id ? C.primary : 'transparent'}`,
+                                                background: theme === t.id ? C.primaryDim : C.surface,
+                                                cursor: 'pointer', transition: 'all 0.2s', textAlign: 'left',
+                                            }}
+                                            onMouseEnter={e => { if (theme !== t.id) e.currentTarget.style.background = C.hover; }}
+                                            onMouseLeave={e => { if (theme !== t.id) e.currentTarget.style.background = C.surface; }}
+                                        >
+                                            <div style={{ width: '18px', height: '18px', borderRadius: '4px', background: t.color, border: '1px solid rgba(128,128,128,0.2)' }} />
+                                            <span style={{ fontSize: '13px', color: theme === t.id ? C.primary : C.text, fontWeight: theme === t.id ? 600 : 400 }}>{t.name}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </motion.div>
+                        </>
+                    )}
+                </AnimatePresence>
             </div>
         </header>
     );

@@ -106,8 +106,8 @@ function CustomSelect({ value, onChange, options, placeholder, icon, style, labe
                     <motion.div
                         initial={{ opacity: 0, y: 8, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                        transition={{ duration: 0.15, ease: "easeOut" }}
+                        exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.1 } }}
+                        transition={useAppStore.getState().settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 35 } : { duration: 0.15, ease: "easeOut" }}
                         style={{
                             position: 'absolute',
                             top: 'calc(100% + 8px)',
@@ -116,7 +116,7 @@ function CustomSelect({ value, onChange, options, placeholder, icon, style, labe
                             background: C.bg,
                             border: `1px solid ${C.border}`,
                             borderRadius: 12,
-                            boxShadow: '0 12px 32px rgba(0,0,0,0.15)',
+                            boxShadow: '0 12px 40px rgba(0,0,0,0.2), 0 0 0 1px rgba(255,255,255,0.05)',
                             zIndex: 2000,
                             overflow: 'hidden',
                             maxHeight: 250,
@@ -1129,7 +1129,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
                 setLastAnswer(null);
                 setExitAnim(false);
                 setShowCeleb(false); // Garante que a comemoração não sobreponha o próximo card
-            }, 150); // Transição muito mais rápida
+            }, settings.fluidUI ? 200 : 150); // Transição muito mais rápida
         } else {
             setTimeout(() => setIsComplete(true), 300); // Pequeno delay antes da tela final para não ser abrupto
         }
@@ -1365,8 +1365,18 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
                     {aImage && isFlipped && <p style={{ fontSize: '1.5rem', fontWeight: 800, color: C.text, textAlign: 'center', lineHeight: 1.4, animation: 'fadeIn 0.3s' }}>{answer}</p>}
                 </div>
 
-                <div onClick={handleFlip} style={{ perspective: '1200px', width: '100%', maxWidth: 640, height: 400, cursor: 'pointer', marginBottom: 40, opacity: exitAnim ? 0 : 1, transform: exitAnim ? 'translateX(-30px)' : 'translateX(0)', transition: 'all 0.3s ease' }}>
-                    <div style={{ position: 'relative', width: '100%', height: '100%', transformStyle: 'preserve-3d', transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }}>
+                <motion.div
+                    onClick={handleFlip}
+                    animate={{ opacity: exitAnim ? 0 : 1, x: exitAnim ? -30 : 0 }}
+                    transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.15, ease: "easeOut" }}
+                    style={{ perspective: '1200px', width: '100%', maxWidth: 640, height: 400, cursor: 'pointer', marginBottom: 40 }}
+                >
+                    <motion.div
+                        initial={false}
+                        animate={{ rotateY: isFlipped ? 180 : 0 }}
+                        transition={settings.fluidUI ? { type: 'spring', stiffness: 260, damping: 20 } : { duration: 0.3, ease: "easeInOut" }}
+                        style={{ position: 'relative', width: '100%', height: '100%', transformStyle: 'preserve-3d' }}
+                    >
                         <div style={{ position: 'absolute', inset: 0, borderRadius: 24, padding: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', backfaceVisibility: 'hidden', background: `linear-gradient(145deg, ${C.surface}, ${C.hover})`, border: `1px solid ${C.border}`, boxShadow: '0 20px 50px rgba(0,0,0,0.15)', overflow: 'hidden' }}>
                             {qImage && (
                                 <>
@@ -1406,8 +1416,8 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
 
                             {!aImage && <p style={{ fontSize: '2.5rem', fontWeight: 700, color: C.text, textAlign: 'center', lineHeight: 1.3, zIndex: 2 }}>{isCloze ? clozeAnswer : answer}</p>}
                         </div>
-                    </div>
-                </div>
+                    </motion.div>
+                </motion.div>
 
                 <div style={{ width: '100%', maxWidth: 640 }}>
                     {mcOptions.length > 0 ? (
@@ -3648,326 +3658,420 @@ export function FlashcardsView() {
 
     return (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: '100%', width: '100%', background: C.bg, overflowY: 'auto' }}>
-            <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', padding: '40px 30px' }}>
+            <div style={{ maxWidth: 1200, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', padding: '3rem 5vw' }}>
 
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                    {view === 'study' ? (
-                        <div key="study" className="animate-fade-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <StudySession cards={studyDeck} onExit={() => setView('manage')} />
-                        </div>
-                    ) : view === 'study-errors' ? (
-                        <div key="study-errors" className="animate-fade-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <StudySession cards={errorDeck} onExit={() => setView('stats')} />
-                        </div>
-                    ) : view === 'create' ? (
-                        <div key="create" className="animate-scale-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <CreateCardForm onClose={() => { setView(targetLevel ? 'map-editor' : 'manage'); setTargetLevel(undefined); }} initialLevel={targetLevel} notebookId={filterNb} />
-                        </div>
-                    ) : view === 'map-editor' ? (
-                        <div key="map-editor" className="animate-fade-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <MapEditorView flashcards={flashcards} notebooks={notebooks} filterNb={filterNb} onClose={() => setView('manage')} onAddCard={(lvl) => { setTargetLevel(lvl); setView('create'); }} />
-                        </div>
-                    ) : view === 'edit' && editingCard ? (
-                        <div key="edit" className="animate-scale-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <EditCardForm card={editingCard} onClose={() => { setView('manage'); setEditingCard(null); }} />
-                        </div>
-                    ) : view === 'bulk-edit' ? (
-                        <div key="bulk-edit" className="animate-fade-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <BulkEditForm cards={filtered} onClose={() => setView('manage')} />
-                        </div>
-                    ) : view === 'bulk' ? (
-                        <div key="bulk" className="animate-fade-in" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <BulkCreateForm onClose={() => setView('manage')} notebookId={filterNb} />
-                        </div>
-                    ) : view === 'categories' ? (
-                        <div key="categories" className="animate-slide-in-right" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <ManageCategories onClose={() => setView('manage')} />
-                        </div>
-                    ) : view === 'audio-library' ? (
-                        <div key="audio-library" className="animate-slide-in-right" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                            <AudioLibraryView onBack={() => setView('manage')} />
-                        </div>
-                    ) : view === 'stats' ? (
-                        <div key="stats" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
-                            <StatsDashboard flashcards={flashcards} onClose={() => setView('manage')} onStudyErrors={(cards) => { setErrorDeck(cards); setView('study-errors'); }} />
-                        </div>
-                    ) : view === 'developer' ? (
-                        <div key="developer" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
-                            <DevToolsView flashcards={flashcards} notebookId={filterNb} onClose={() => setView('manage')} />
-                        </div>
-                    ) : view === 'notebooks' ? (
-                        <div key="notebooks" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
-                                <div>
-                                    <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: C.text, letterSpacing: '-0.03em' }}>Flashcards</h1>
-                                    <p style={{ color: C.faint, fontSize: '0.9rem', marginTop: 4 }}>Escolha um caderno para ver e praticar seus cards</p>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    <div style={{ position: 'relative', width: 240 }}>
-                                        <Search size={16} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: C.faint }} />
-                                        <input
-                                            type="text"
-                                            placeholder="Buscar caderno..."
-                                            onChange={(e) => {
-                                                const query = e.target.value.toLowerCase();
-                                                const items = document.querySelectorAll('.nb-card');
-                                                items.forEach((item: any) => {
-                                                    const title = item.getAttribute('data-title').toLowerCase();
-                                                    item.style.display = title.includes(query) ? 'flex' : 'none';
-                                                });
-                                            }}
-                                            style={{
-                                                width: '100%',
-                                                padding: '10px 14px 10px 40px',
-                                                borderRadius: 12,
-                                                background: C.surface,
-                                                border: `1px solid ${C.border}`,
-                                                color: C.text,
-                                                fontSize: '0.85rem'
-                                            }}
-                                        />
+                    <AnimatePresence mode="wait">
+                        {view === 'study' ? (
+                            <motion.div
+                                key="study"
+                                initial={{ opacity: 0, x: 20 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <StudySession cards={studyDeck} onExit={() => setView('manage')} />
+                            </motion.div>
+                        ) : view === 'study-errors' ? (
+                            <motion.div
+                                key="study-errors"
+                                initial={{ opacity: 0, x: 20 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <StudySession cards={errorDeck} onExit={() => setView('stats')} />
+                            </motion.div>
+                        ) : view === 'create' ? (
+                            <motion.div
+                                key="create"
+                                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <CreateCardForm onClose={() => { setView(targetLevel ? 'map-editor' : 'manage'); setTargetLevel(undefined); }} initialLevel={targetLevel} notebookId={filterNb} />
+                            </motion.div>
+                        ) : view === 'map-editor' ? (
+                            <motion.div
+                                key="map-editor"
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <MapEditorView flashcards={flashcards} notebooks={notebooks} filterNb={filterNb} onClose={() => setView('manage')} onAddCard={(lvl) => { setTargetLevel(lvl); setView('create'); }} />
+                            </motion.div>
+                        ) : view === 'edit' && editingCard ? (
+                            <motion.div
+                                key="edit"
+                                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <EditCardForm card={editingCard} onClose={() => { setView('manage'); setEditingCard(null); }} />
+                            </motion.div>
+                        ) : view === 'bulk-edit' ? (
+                            <motion.div
+                                key="bulk-edit"
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <BulkEditForm cards={filtered} onClose={() => setView('manage')} />
+                            </motion.div>
+                        ) : view === 'bulk' ? (
+                            <motion.div
+                                key="bulk"
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <BulkCreateForm onClose={() => setView('manage')} notebookId={filterNb} />
+                            </motion.div>
+                        ) : view === 'categories' ? (
+                            <motion.div
+                                key="categories"
+                                initial={{ opacity: 0, x: 100 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: 100 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 35 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <ManageCategories onClose={() => setView('manage')} />
+                            </motion.div>
+                        ) : view === 'audio-library' ? (
+                            <motion.div
+                                key="audio-library"
+                                initial={{ opacity: 0, x: 100 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: 100 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 35 } : { duration: 0.2 }}
+                                style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+                            >
+                                <AudioLibraryView onBack={() => setView('manage')} />
+                            </motion.div>
+                        ) : view === 'stats' ? (
+                            <motion.div
+                                key="stats"
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ display: 'flex', flexDirection: 'column' }}
+                            >
+                                <StatsDashboard flashcards={flashcards} onClose={() => setView('manage')} onStudyErrors={(cards) => { setErrorDeck(cards); setView('study-errors'); }} />
+                            </motion.div>
+                        ) : view === 'developer' ? (
+                            <motion.div
+                                key="developer"
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ display: 'flex', flexDirection: 'column' }}
+                            >
+                                <DevToolsView flashcards={flashcards} notebookId={filterNb} onClose={() => setView('manage')} />
+                            </motion.div>
+                        ) : view === 'notebooks' ? (
+                            <motion.div
+                                key="notebooks"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.2 }}
+                                style={{ display: 'flex', flexDirection: 'column' }}
+                            >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
+                                    <div>
+                                        <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: C.text, letterSpacing: '-0.03em' }}>Flashcards</h1>
+                                        <p style={{ color: C.faint, fontSize: '0.9rem', marginTop: 4 }}>Escolha um caderno para ver e praticar seus cards</p>
                                     </div>
-                                    <button onClick={() => setShowFlashcards(false)} style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                        <X size={20} />
-                                    </button>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                        <div style={{ position: 'relative', width: 240 }}>
+                                            <Search size={16} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: C.faint }} />
+                                            <input
+                                                type="text"
+                                                placeholder="Buscar caderno..."
+                                                onChange={(e) => {
+                                                    const query = e.target.value.toLowerCase();
+                                                    const items = document.querySelectorAll('.nb-card');
+                                                    items.forEach((item: any) => {
+                                                        const title = item.getAttribute('data-title').toLowerCase();
+                                                        item.style.display = title.includes(query) ? 'flex' : 'none';
+                                                    });
+                                                }}
+                                                style={{
+                                                    width: '100%',
+                                                    padding: '10px 14px 10px 40px',
+                                                    borderRadius: 12,
+                                                    background: C.surface,
+                                                    border: `1px solid ${C.border}`,
+                                                    color: C.text,
+                                                    fontSize: '0.85rem'
+                                                }}
+                                            />
+                                        </div>
+                                        <button onClick={() => setShowFlashcards(false)} style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                            <X size={20} />
+                                        </button>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
-                                {notebooks.map(nb => {
-                                    const nbCards = flashcards.filter(c => c.notebookId === nb.id);
-                                    return (
-                                        <motion.div
-                                            key={nb.id}
-                                            className="nb-card"
-                                            data-title={nb.title}
-                                            whileHover={{ y: -4, scale: 1.02 }}
-                                            whileTap={{ scale: 0.98 }}
-                                            onClick={() => {
-                                                setFilterNb(nb.id);
-                                                setFilterCat('');
-                                                setTargetLevel(undefined);
-                                                setView('manage');
-                                            }}
-                                            style={{
-                                                background: `linear-gradient(135deg, ${C.surface}, ${C.bg})`,
-                                                border: `1px solid ${C.border}`,
-                                                borderRadius: 24,
-                                                padding: '24px',
-                                                cursor: 'pointer',
-                                                display: 'flex',
-                                                flexDirection: 'column',
-                                                gap: 16,
-                                                boxShadow: '0 4px 20px rgba(0,0,0,0.04)',
-                                                transition: 'all 0.2s',
-                                                position: 'relative',
-                                                overflow: 'hidden'
-                                            }}
-                                        >
-                                            <div style={{ position: 'absolute', top: 0, right: 0, width: 80, height: 80, background: `linear-gradient(135deg, transparent, ${nb.color || C.primary}08)`, borderRadius: '0 0 0 80px' }} />
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
+                                    {notebooks.map(nb => {
+                                        const nbCards = flashcards.filter(c => c.notebookId === nb.id);
+                                        return (
+                                            <motion.div
+                                                key={nb.id}
+                                                className="nb-card"
+                                                data-title={nb.title}
+                                                whileHover={settings.fluidUI ? { y: -6, scale: 1.03, boxShadow: '0 20px 40px rgba(0,0,0,0.12)' } : { y: -4, scale: 1.02 }}
+                                                whileTap={{ scale: 0.98 }}
+                                                transition={settings.fluidUI ? { type: 'spring', stiffness: 300, damping: 20 } : { duration: 0.2 }}
+                                                onClick={() => {
+                                                    setFilterNb(nb.id);
+                                                    setFilterCat('');
+                                                    setTargetLevel(undefined);
+                                                    setView('manage');
+                                                }}
+                                                style={{
+                                                    background: `linear-gradient(135deg, ${C.surface}, ${C.bg})`,
+                                                    border: `1px solid ${C.border}`,
+                                                    borderRadius: 24,
+                                                    padding: '24px',
+                                                    cursor: 'pointer',
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: 16,
+                                                    boxShadow: '0 4px 20px rgba(0,0,0,0.04)',
+                                                    transition: 'all 0.2s',
+                                                    position: 'relative',
+                                                    overflow: 'hidden'
+                                                }}
+                                            >
+                                                <div style={{ position: 'absolute', top: 0, right: 0, width: 80, height: 80, background: `linear-gradient(135deg, transparent, ${nb.color || C.primary}08)`, borderRadius: '0 0 0 80px' }} />
 
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                                                <div style={{ width: 48, height: 48, borderRadius: 16, background: `${nb.color || C.primary}15`, color: nb.color || C.primary, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
-                                                    <Book size={24} />
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: C.text, margin: 0, letterSpacing: '-0.01em' }}>{nb.title}</h3>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                                                        <Layers size={14} color={C.faint} />
-                                                        <span style={{ fontSize: '0.75rem', color: C.faint, fontWeight: 700 }}>{nbCards.length} Cards</span>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                                                    <div style={{ width: 48, height: 48, borderRadius: 16, background: `${nb.color || C.primary}15`, color: nb.color || C.primary, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }}>
+                                                        <Book size={24} />
+                                                    </div>
+                                                    <div style={{ flex: 1 }}>
+                                                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: C.text, margin: 0, letterSpacing: '-0.01em' }}>{nb.title}</h3>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                                                            <Layers size={14} color={C.faint} />
+                                                            <span style={{ fontSize: '0.75rem', color: C.faint, fontWeight: 700 }}>{nbCards.length} Cards</span>
+                                                        </div>
+                                                    </div>
+                                                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                        <ChevronRight size={16} color={C.faint} />
                                                     </div>
                                                 </div>
-                                                <div style={{ width: 32, height: 32, borderRadius: '50%', background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                    <ChevronRight size={16} color={C.faint} />
-                                                </div>
-                                            </div>
 
-                                            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                                                <div style={{ flex: 1, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: '12px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                                                    <span style={{ fontSize: '1rem', fontWeight: 900, color: C.text }}>{nbCards.filter(c => !c.nextReview || new Date(c.nextReview) <= new Date()).length}</span>
-                                                    <span style={{ fontSize: '0.6rem', color: C.faint, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revisar</span>
+                                                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                                                    <div style={{ flex: 1, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: '12px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                                                        <span style={{ fontSize: '1rem', fontWeight: 900, color: C.text }}>{nbCards.filter(c => !c.nextReview || new Date(c.nextReview) <= new Date()).length}</span>
+                                                        <span style={{ fontSize: '0.6rem', color: C.faint, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Revisar</span>
+                                                    </div>
+                                                    <div style={{ flex: 1, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: '12px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                                                        <span style={{ fontSize: '1rem', fontWeight: 900, color: '#10B981' }}>{nbCards.filter(c => (c.streak || 0) >= 5).length}</span>
+                                                        <span style={{ fontSize: '0.6rem', color: C.faint, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Master</span>
+                                                    </div>
                                                 </div>
-                                                <div style={{ flex: 1, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: '12px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                                                    <span style={{ fontSize: '1rem', fontWeight: 900, color: '#10B981' }}>{nbCards.filter(c => (c.streak || 0) >= 5).length}</span>
-                                                    <span style={{ fontSize: '0.6rem', color: C.faint, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Master</span>
-                                                </div>
-                                            </div>
-                                        </motion.div>
-                                    );
-                                })}
-                            </div>
-
-                            {notebooks.length === 0 && (
-                                <div style={{ textAlign: 'center', padding: '100px 0' }}>
-                                    <div style={{ width: 100, height: 100, borderRadius: '50%', background: C.surface, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
-                                        <Layers size={40} style={{ opacity: 0.1 }} />
-                                    </div>
-                                    <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: C.text }}>Nenhum caderno encontrado</h3>
-                                    <p style={{ color: C.faint, marginTop: 8 }}>Crie um caderno na barra lateral para começar.</p>
+                                            </motion.div>
+                                        );
+                                    })}
                                 </div>
-                            )}
-                        </div>
-                    ) : (
-                        <div key="manage" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
-                            <>
-                                {/* ─── HEADER ─── */}
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+
+                                {notebooks.length === 0 && (
+                                    <div style={{ textAlign: 'center', padding: '100px 0' }}>
+                                        <div style={{ width: 100, height: 100, borderRadius: '50%', background: C.surface, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
+                                            <Layers size={40} style={{ opacity: 0.1 }} />
+                                        </div>
+                                        <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: C.text }}>Nenhum caderno encontrado</h3>
+                                        <p style={{ color: C.faint, marginTop: 8 }}>Crie um caderno na barra lateral para começar.</p>
+                                    </div>
+                                )}
+                            </motion.div>
+                        ) : (
+                            <motion.div
+                                key="manage"
+                                initial={{ opacity: 0, x: 20 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: -20 }}
+                                transition={settings.fluidUI ? { type: 'spring', stiffness: 400, damping: 30 } : { duration: 0.2 }}
+                                style={{ display: 'flex', flexDirection: 'column' }}
+                            >
+                                <>
+                                    {/* ─── HEADER ─── */}
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                                            <button
+                                                onClick={() => {
+                                                    setView('notebooks');
+                                                    setFilterNb('');
+                                                    setTargetLevel(undefined);
+                                                }}
+                                                style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                            >
+                                                <ArrowLeft size={18} />
+                                            </button>
+                                            <div style={{ width: 44, height: 44, borderRadius: 14, background: C.primaryDim, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><GraduationCap size={22} color={C.primary} /></div>
+                                            <div>
+                                                <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: C.text, lineHeight: 1.2 }}>
+                                                    {filterNb ? notebooks.find(n => n.id === filterNb)?.title : 'Flashcards'}
+                                                </h1>
+                                                <p style={{ color: C.faint, fontSize: '0.8rem', marginTop: 2 }}>{filtered.length} cards filtrados • {filtered.filter(c => (c.streak || 0) >= 5).length} dominados</p>
+                                            </div>
+                                        </div>
+                                        <button onClick={() => setShowFlashcards(false)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.2s' }}>
+                                            <X size={16} /> Fechar
+                                        </button>
+                                    </div>
+
+                                    {/* ─── STATS CARDS ─── */}
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
+                                        {[
+                                            { label: 'Total', value: stats.total, icon: <BookOpen size={20} />, color: C.primary },
+                                            { label: 'Para Revisar', value: stats.due, icon: <Clock size={20} />, color: '#F59E0B' },
+                                            { label: 'Dominados', value: stats.mastered, icon: <Star size={20} />, color: '#34D399' },
+                                        ].map((s, i) => (
+                                            <div key={i} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 16, padding: '20px', display: 'flex', alignItems: 'center', gap: 14 }}>
+                                                <div style={{ width: 44, height: 44, borderRadius: 12, background: `${s.color}15`, color: s.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.icon}</div>
+                                                <div><div style={{ fontSize: '1.4rem', fontWeight: 800, lineHeight: 1 }}>{s.value}</div><div style={{ fontSize: '0.7rem', color: C.faint, fontWeight: 700, textTransform: 'uppercase', marginTop: 4 }}>{s.label}</div></div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {/* ─── PRIMARY ACTIONS ─── */}
+                                    <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
+                                        {/* DROPDOWN ACTIONS (STATS & CATS) */}
+                                        <div style={{ position: 'relative', flex: 1 }}>
+                                            <button
+                                                onClick={() => setShowExtraActions(!showExtraActions)}
+                                                style={{
+                                                    width: '100%', height: 52, borderRadius: 14, background: C.surface, border: `1px solid ${C.border}`,
+                                                    color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+                                                    fontSize: '0.9rem', fontWeight: 700, transition: 'all 0.2s'
+                                                }}
+                                            >
+                                                <MoreHorizontal size={20} />
+                                                <span>Gerenciar</span>
+                                                <ChevronDown size={16} />
+                                            </button>
+
+                                            <AnimatePresence>
+                                                {showExtraActions && (
+                                                    <motion.div
+                                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                                        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                                        transition={settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 35 } : { duration: 0.2 }}
+                                                        style={{
+                                                            position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 8,
+                                                            background: C.surface, border: `1px solid ${C.border}`, borderRadius: 16,
+                                                            boxShadow: '0 10px 30px rgba(0,0,0,0.1)', zIndex: 100, padding: 8,
+                                                            display: 'flex', flexDirection: 'column', gap: 4
+                                                        }}
+                                                    >
+                                                        <button
+                                                            onClick={() => { setView('stats'); setShowExtraActions(false); }}
+                                                            style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: C.text, cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, textAlign: 'left' }}
+                                                            className="hover:bg-gray-100"
+                                                            onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                                                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                                        >
+                                                            <BarChart2 size={18} color={C.primary} /> Estatísticas
+                                                        </button>
+                                                        <button
+                                                            onClick={() => { setView('categories'); setShowExtraActions(false); }}
+                                                            style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: C.text, cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, textAlign: 'left' }}
+                                                            onMouseEnter={e => e.currentTarget.style.background = C.hover}
+                                                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                                        >
+                                                            <Hash size={18} color={C.primary} /> Categorias
+                                                        </button>
+                                                        {settings.devMode && (
+                                                            <>
+                                                                <div style={{ height: 1, background: C.border, margin: '4px 8px' }} />
+                                                                <button
+                                                                    onClick={() => { setView('developer'); setShowExtraActions(false); }}
+                                                                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: '#EF4444', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 700, textAlign: 'left' }}
+                                                                    onMouseEnter={e => e.currentTarget.style.background = '#EF444410'}
+                                                                    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                                                >
+                                                                    <Zap size={18} /> Modo Developer
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                    </motion.div>
+                                                )}
+                                            </AnimatePresence>
+                                        </div>
+
                                         <button
                                             onClick={() => {
-                                                setView('notebooks');
-                                                setFilterNb('');
                                                 setTargetLevel(undefined);
+                                                setView('study');
                                             }}
-                                            style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                        >
-                                            <ArrowLeft size={18} />
-                                        </button>
-                                        <div style={{ width: 44, height: 44, borderRadius: 14, background: C.primaryDim, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><GraduationCap size={22} color={C.primary} /></div>
-                                        <div>
-                                            <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: C.text, lineHeight: 1.2 }}>
-                                                {filterNb ? notebooks.find(n => n.id === filterNb)?.title : 'Flashcards'}
-                                            </h1>
-                                            <p style={{ color: C.faint, fontSize: '0.8rem', marginTop: 2 }}>{filtered.length} cards filtrados • {filtered.filter(c => (c.streak || 0) >= 5).length} dominados</p>
-                                        </div>
-                                    </div>
-                                    <button onClick={() => setShowFlashcards(false)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.2s' }}>
-                                        <X size={16} /> Fechar
-                                    </button>
-                                </div>
-
-                                {/* ─── STATS CARDS ─── */}
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
-                                    {[
-                                        { label: 'Total', value: stats.total, icon: <BookOpen size={20} />, color: C.primary },
-                                        { label: 'Para Revisar', value: stats.due, icon: <Clock size={20} />, color: '#F59E0B' },
-                                        { label: 'Dominados', value: stats.mastered, icon: <Star size={20} />, color: '#34D399' },
-                                    ].map((s, i) => (
-                                        <div key={i} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 16, padding: '20px', display: 'flex', alignItems: 'center', gap: 14 }}>
-                                            <div style={{ width: 44, height: 44, borderRadius: 12, background: `${s.color}15`, color: s.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.icon}</div>
-                                            <div><div style={{ fontSize: '1.4rem', fontWeight: 800, lineHeight: 1 }}>{s.value}</div><div style={{ fontSize: '0.7rem', color: C.faint, fontWeight: 700, textTransform: 'uppercase', marginTop: 4 }}>{s.label}</div></div>
-                                        </div>
-                                    ))}
-                                </div>
-
-                                {/* ─── PRIMARY ACTIONS ─── */}
-                                <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
-                                    {/* DROPDOWN ACTIONS (STATS & CATS) */}
-                                    <div style={{ position: 'relative', flex: 1 }}>
-                                        <button
-                                            onClick={() => setShowExtraActions(!showExtraActions)}
+                                            disabled={filtered.length === 0}
                                             style={{
-                                                width: '100%', height: 52, borderRadius: 14, background: C.surface, border: `1px solid ${C.border}`,
-                                                color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-                                                fontSize: '0.9rem', fontWeight: 700, transition: 'all 0.2s'
+                                                flex: 2, height: 52, borderRadius: 14, background: C.primary, color: 'white', border: 'none',
+                                                fontSize: '1.1rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
+                                                transition: 'all 0.2s', opacity: filtered.length === 0 ? 0.5 : 1,
+                                                boxShadow: '0 4px 20px rgba(76, 141, 255, 0.3)'
                                             }}
                                         >
-                                            <MoreHorizontal size={20} />
-                                            <span>Gerenciar</span>
-                                            <ChevronDown size={16} />
+                                            <Sparkles size={24} /> Estudo Livre ({filtered.length})
                                         </button>
-
-                                        <AnimatePresence>
-                                            {showExtraActions && (
-                                                <motion.div
-                                                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                                                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                                                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                                    style={{
-                                                        position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 8,
-                                                        background: C.surface, border: `1px solid ${C.border}`, borderRadius: 16,
-                                                        boxShadow: '0 10px 30px rgba(0,0,0,0.1)', zIndex: 100, padding: 8,
-                                                        display: 'flex', flexDirection: 'column', gap: 4
-                                                    }}
-                                                >
-                                                    <button
-                                                        onClick={() => { setView('stats'); setShowExtraActions(false); }}
-                                                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: C.text, cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, textAlign: 'left' }}
-                                                        className="hover:bg-gray-100"
-                                                        onMouseEnter={e => e.currentTarget.style.background = C.hover}
-                                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                                                    >
-                                                        <BarChart2 size={18} color={C.primary} /> Estatísticas
-                                                    </button>
-                                                    <button
-                                                        onClick={() => { setView('categories'); setShowExtraActions(false); }}
-                                                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: C.text, cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, textAlign: 'left' }}
-                                                        onMouseEnter={e => e.currentTarget.style.background = C.hover}
-                                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                                                    >
-                                                        <Hash size={18} color={C.primary} /> Categorias
-                                                    </button>
-                                                    {settings.devMode && (
-                                                        <>
-                                                            <div style={{ height: 1, background: C.border, margin: '4px 8px' }} />
-                                                            <button
-                                                                onClick={() => { setView('developer'); setShowExtraActions(false); }}
-                                                                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: '#EF4444', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 700, textAlign: 'left' }}
-                                                                onMouseEnter={e => e.currentTarget.style.background = '#EF444410'}
-                                                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                                                            >
-                                                                <Zap size={18} /> Modo Developer
-                                                            </button>
-                                                        </>
-                                                    )}
-                                                </motion.div>
-                                            )}
-                                        </AnimatePresence>
                                     </div>
 
-                                    <button
-                                        onClick={() => {
-                                            setTargetLevel(undefined);
-                                            setView('study');
-                                        }}
-                                        disabled={filtered.length === 0}
-                                        style={{
-                                            flex: 2, height: 52, borderRadius: 14, background: C.primary, color: 'white', border: 'none',
-                                            fontSize: '1.1rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
-                                            transition: 'all 0.2s', opacity: filtered.length === 0 ? 0.5 : 1,
-                                            boxShadow: '0 4px 20px rgba(76, 141, 255, 0.3)'
-                                        }}
-                                    >
-                                        <Sparkles size={24} /> Estudo Livre ({filtered.length})
-                                    </button>
-                                </div>
+                                    {/* ─── SECONDARY TOOLS BAR ─── */}
+                                    <div style={{
+                                        display: 'flex', gap: 6, marginBottom: 20, background: C.surface,
+                                        border: `1px solid ${C.border}`, borderRadius: 14, padding: 6
+                                    }}>
+                                        {[
+                                            { action: () => setView('create'), icon: <Plus size={18} />, label: 'Novo Card', highlight: true },
+                                            { action: () => setView('map-editor'), icon: <MapIcon size={16} />, label: 'Mapa' },
+                                            { action: () => setView('bulk-edit'), icon: <Edit3 size={16} />, label: 'Lote', disabled: filtered.length === 0 || !filterCat },
+                                            { action: () => setView('bulk'), icon: <Files size={16} />, label: 'Importar' },
+                                            { action: () => setView('audio-library'), icon: <Library size={16} />, label: 'Áudios' },
+                                        ].map((btn, i) => (
+                                            <button
+                                                key={i}
+                                                onClick={btn.action}
+                                                disabled={btn.disabled}
+                                                style={{
+                                                    flex: 1, height: 40, borderRadius: 10,
+                                                    background: btn.highlight ? `${C.primary}10` : 'transparent',
+                                                    border: 'none',
+                                                    color: btn.disabled ? C.faint : (btn.highlight ? C.primary : C.text),
+                                                    cursor: btn.disabled ? 'default' : 'pointer',
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                                                    fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px',
+                                                    opacity: btn.disabled ? 0.4 : 1, transition: 'all 0.15s', whiteSpace: 'nowrap'
+                                                }}
+                                                onMouseEnter={e => { if (!btn.disabled) { e.currentTarget.style.background = btn.highlight ? `${C.primary}20` : C.hover; } }}
+                                                onMouseLeave={e => { e.currentTarget.style.background = btn.highlight ? `${C.primary}10` : 'transparent'; stripes: 'none' }}
+                                            >
+                                                {btn.icon}
+                                                <span>{btn.label}</span>
+                                            </button>
+                                        ))}
 
-                                {/* ─── SECONDARY TOOLS BAR ─── */}
-                                <div style={{
-                                    display: 'flex', gap: 6, marginBottom: 20, background: C.surface,
-                                    border: `1px solid ${C.border}`, borderRadius: 14, padding: 6
-                                }}>
-                                    {[
-                                        { action: () => setView('create'), icon: <Plus size={18} />, label: 'Novo Card', highlight: true },
-                                        { action: () => setView('map-editor'), icon: <MapIcon size={16} />, label: 'Mapa' },
-                                        { action: () => setView('bulk-edit'), icon: <Edit3 size={16} />, label: 'Lote', disabled: filtered.length === 0 || !filterCat },
-                                        { action: () => setView('bulk'), icon: <Files size={16} />, label: 'Importar' },
-                                        { action: () => setView('audio-library'), icon: <Library size={16} />, label: 'Áudios' },
-                                    ].map((btn, i) => (
-                                        <button
-                                            key={i}
-                                            onClick={btn.action}
-                                            disabled={btn.disabled}
-                                            style={{
-                                                flex: 1, height: 40, borderRadius: 10,
-                                                background: btn.highlight ? `${C.primary}10` : 'transparent',
-                                                border: 'none',
-                                                color: btn.disabled ? C.faint : (btn.highlight ? C.primary : C.text),
-                                                cursor: btn.disabled ? 'default' : 'pointer',
-                                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                                                fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px',
-                                                opacity: btn.disabled ? 0.4 : 1, transition: 'all 0.15s', whiteSpace: 'nowrap'
-                                            }}
-                                            onMouseEnter={e => { if (!btn.disabled) { e.currentTarget.style.background = btn.highlight ? `${C.primary}20` : C.hover; } }}
-                                            onMouseLeave={e => { e.currentTarget.style.background = btn.highlight ? `${C.primary}10` : 'transparent'; stripes: 'none' }}
-                                        >
-                                            {btn.icon}
-                                            <span>{btn.label}</span>
-                                        </button>
-                                    ))}
-
-                                    {/* BOTÃO ZERAR — COMENTADO / DESATIVADO */}
-                                    {/* 
+                                        {/* BOTÃO ZERAR — COMENTADO / DESATIVADO */}
+                                        {/* 
                                     <button
                                         onClick={() => { if (confirm('Tem certeza que deseja zerar o progresso dos flashcards disponíveis neste filtro?')) useAppStore.getState().resetFlashcardsProgress(filtered.map(f => f.id)); }}
                                         disabled={filtered.length === 0}
@@ -3982,52 +4086,52 @@ export function FlashcardsView() {
                                         <span>Zerar</span>
                                     </button>
                                     */}
-                                </div>
-
-                                {/* ─── FILTERS & VIEW CONTROLS — Unified Bar ─── */}
-                                <div style={{
-                                    display: 'flex', alignItems: 'center', gap: 0, marginBottom: 20,
-                                    background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14,
-                                    padding: '6px 8px', flexWrap: 'wrap'
-                                }}>
-                                    {/* Filtro por categoria */}
-                                    <div style={{ flex: '1 1 140px', position: 'relative', minWidth: 0, borderRight: `1px solid ${C.border}` }}>
-                                        <CustomSelect
-                                            value={filterCat}
-                                            onChange={setFilterCat}
-                                            options={[
-                                                { value: '', label: 'Todas categorias' },
-                                                ...viewCategories.map(cat => ({ value: cat, label: cat }))
-                                            ]}
-                                            icon={<Hash size={13} />}
-                                            style={{ border: 'none', background: 'transparent' }}
-                                        />
                                     </div>
 
-                                    {/* Campo de Busca */}
-                                    <div style={{ flex: '2 1 200px', position: 'relative', minWidth: 0 }}>
-                                        <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: C.faint, pointerEvents: 'none' }} />
-                                        <input
-                                            type="text"
-                                            placeholder="Buscar na frente ou no verso..."
-                                            value={searchTerm}
-                                            onChange={e => setSearchTerm(e.target.value)}
-                                            style={{
-                                                width: '100%', padding: '8px 12px 8px 36px', border: 'none', background: 'transparent',
-                                                color: C.text, fontSize: '0.85rem', outline: 'none', fontWeight: 500
-                                            }}
-                                        />
-                                        {searchTerm && (
-                                            <button
-                                                onClick={() => setSearchTerm('')}
-                                                style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: C.faint, cursor: 'pointer' }}
-                                            >
-                                                <X size={14} />
-                                            </button>
-                                        )}
-                                    </div>
+                                    {/* ─── FILTERS & VIEW CONTROLS — Unified Bar ─── */}
+                                    <div style={{
+                                        display: 'flex', alignItems: 'center', gap: 0, marginBottom: 20,
+                                        background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14,
+                                        padding: '6px 8px', flexWrap: 'wrap'
+                                    }}>
+                                        {/* Filtro por categoria */}
+                                        <div style={{ flex: '1 1 140px', position: 'relative', minWidth: 0, borderRight: `1px solid ${C.border}` }}>
+                                            <CustomSelect
+                                                value={filterCat}
+                                                onChange={setFilterCat}
+                                                options={[
+                                                    { value: '', label: 'Todas categorias' },
+                                                    ...viewCategories.map(cat => ({ value: cat, label: cat }))
+                                                ]}
+                                                icon={<Hash size={13} />}
+                                                style={{ border: 'none', background: 'transparent' }}
+                                            />
+                                        </div>
 
-                                    {/* Fases / Lotes - DESATIVADO 
+                                        {/* Campo de Busca */}
+                                        <div style={{ flex: '2 1 200px', position: 'relative', minWidth: 0 }}>
+                                            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: C.faint, pointerEvents: 'none' }} />
+                                            <input
+                                                type="text"
+                                                placeholder="Buscar na frente ou no verso..."
+                                                value={searchTerm}
+                                                onChange={e => setSearchTerm(e.target.value)}
+                                                style={{
+                                                    width: '100%', padding: '8px 12px 8px 36px', border: 'none', background: 'transparent',
+                                                    color: C.text, fontSize: '0.85rem', outline: 'none', fontWeight: 500
+                                                }}
+                                            />
+                                            {searchTerm && (
+                                                <button
+                                                    onClick={() => setSearchTerm('')}
+                                                    style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: C.faint, cursor: 'pointer' }}
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {/* Fases / Lotes - DESATIVADO 
                                     <div style={{ width: 1, height: 20, background: C.border, margin: '0 4px', flexShrink: 0 }} />
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px', flexShrink: 0 }}>
                                         <span style={{ fontSize: '0.72rem', color: C.faint, fontWeight: 700 }}>Fases:</span>
@@ -4059,309 +4163,412 @@ export function FlashcardsView() {
                                     </div>
                                     */}
 
-                                    {/* Layout toggles */}
-                                    <div style={{ display: 'flex', background: C.hover, borderRadius: 10, padding: '4px', flexShrink: 0, gap: 4 }}>
-                                        <button
-                                            onClick={() => updateSettings({ flashcardLayout: 'list' })}
-                                            style={{
-                                                padding: '8px 16px', borderRadius: 8, border: 'none',
-                                                background: layout === 'list' ? C.primary : 'transparent',
-                                                color: layout === 'list' ? 'white' : C.faint,
-                                                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                                                transition: 'all 0.2s', fontWeight: 700, fontSize: '0.75rem'
-                                            }}
-                                        >
-                                            <List size={18} />
-                                            <span>Lista</span>
-                                        </button>
-                                        <button
-                                            onClick={() => updateSettings({ flashcardLayout: 'grid' })}
-                                            style={{
-                                                padding: '8px 16px', borderRadius: 8, border: 'none',
-                                                background: layout === 'grid' ? C.primary : 'transparent',
-                                                color: layout === 'grid' ? 'white' : C.faint,
-                                                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                                                transition: 'all 0.2s', fontWeight: 700, fontSize: '0.75rem'
-                                            }}
-                                        >
-                                            <LayoutGrid size={18} />
-                                            <span>Grade</span>
-                                        </button>
-                                        <button
-                                            onClick={() => updateSettings({ flashcardLayout: 'path' })}
-                                            style={{
-                                                padding: '8px 16px', borderRadius: 8, border: 'none',
-                                                background: layout === 'path' ? C.primary : 'transparent',
-                                                color: layout === 'path' ? 'white' : C.faint,
-                                                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                                                transition: 'all 0.2s', fontWeight: 700, fontSize: '0.75rem'
-                                            }}
-                                        >
-                                            <MapIcon size={18} />
-                                            <span>Mapa</span>
+                                        {/* Layout toggles */}
+                                        <div style={{ display: 'flex', background: C.hover, borderRadius: 10, padding: '4px', flexShrink: 0, gap: 4 }}>
+                                            <button
+                                                onClick={() => updateSettings({ flashcardLayout: 'list' })}
+                                                style={{
+                                                    padding: '8px 16px', borderRadius: 8, border: 'none',
+                                                    background: 'transparent',
+                                                    color: layout === 'list' ? 'white' : C.faint,
+                                                    cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                                                    transition: 'all 0.2s', fontWeight: 700, fontSize: '0.75rem', position: 'relative'
+                                                }}
+                                            >
+                                                <AnimatePresence>
+                                                    {layout === 'list' && (
+                                                        <motion.div
+                                                            layoutId="flashcardLayoutActive"
+                                                            style={{ position: 'absolute', inset: 0, background: C.primary, borderRadius: 8, zIndex: 0 }}
+                                                            transition={settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 35 } : { duration: 0.2 }}
+                                                        />
+                                                    )}
+                                                </AnimatePresence>
+                                                <span style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                    <List size={18} />
+                                                    <span>Lista</span>
+                                                </span>
+                                            </button>
+                                            <button
+                                                onClick={() => updateSettings({ flashcardLayout: 'grid' })}
+                                                style={{
+                                                    padding: '8px 16px', borderRadius: 8, border: 'none',
+                                                    background: 'transparent',
+                                                    color: layout === 'grid' ? 'white' : C.faint,
+                                                    cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                                                    transition: 'all 0.2s', fontWeight: 700, fontSize: '0.75rem', position: 'relative'
+                                                }}
+                                            >
+                                                <AnimatePresence>
+                                                    {layout === 'grid' && (
+                                                        <motion.div
+                                                            layoutId="flashcardLayoutActive"
+                                                            style={{ position: 'absolute', inset: 0, background: C.primary, borderRadius: 8, zIndex: 0 }}
+                                                            transition={settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 35 } : { duration: 0.2 }}
+                                                        />
+                                                    )}
+                                                </AnimatePresence>
+                                                <span style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                    <LayoutGrid size={18} />
+                                                    <span>Grade</span>
+                                                </span>
+                                            </button>
+                                            <button
+                                                onClick={() => updateSettings({ flashcardLayout: 'path' })}
+                                                style={{
+                                                    padding: '8px 16px', borderRadius: 8, border: 'none',
+                                                    background: 'transparent',
+                                                    color: layout === 'path' ? 'white' : C.faint,
+                                                    cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                                                    transition: 'all 0.2s', fontWeight: 700, fontSize: '0.75rem', position: 'relative'
+                                                }}
+                                            >
+                                                <AnimatePresence>
+                                                    {layout === 'path' && (
+                                                        <motion.div
+                                                            layoutId="flashcardLayoutActive"
+                                                            style={{ position: 'absolute', inset: 0, background: C.primary, borderRadius: 8, zIndex: 0 }}
+                                                            transition={settings.fluidUI ? { type: 'spring', stiffness: 450, damping: 35 } : { duration: 0.2 }}
+                                                        />
+                                                    )}
+                                                </AnimatePresence>
+                                                <span style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                    <MapIcon size={18} />
+                                                    <span>Mapa</span>
+                                                </span>
+                                            </button>
+                                        </div>
+
+                                        {/* Divider */}
+                                        <div style={{ width: 1, height: 24, background: C.border, margin: '0 8px', flexShrink: 0 }} />
+
+                                        {/* Shuffle */}
+                                        <button onClick={() => setShuffled(!shuffled)} style={{
+                                            padding: '8px 16px', borderRadius: 10,
+                                            border: `1px solid ${shuffled ? C.primary : 'transparent'}`,
+                                            background: shuffled ? `${C.primary}15` : 'transparent',
+                                            color: shuffled ? C.primary : C.faint, cursor: 'pointer',
+                                            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                                            transition: 'all 0.2s', flexShrink: 0, fontWeight: 700, fontSize: '0.75rem'
+                                        }}>
+                                            <Shuffle size={18} />
+                                            <span>Aleatório</span>
                                         </button>
                                     </div>
 
-                                    {/* Divider */}
-                                    <div style={{ width: 1, height: 24, background: C.border, margin: '0 8px', flexShrink: 0 }} />
+                                    <div style={{ width: '100%' }}>
+                                        {
+                                            layout === 'path' && notebookCards.length > 0 ? (() => {
+                                                const assignedCards = notebookCards.filter(c => (c.level || 0) > 0);
+                                                const levels = Array.from(new Set(assignedCards.map(c => c.level || 0))).sort((a, b) => a - b);
+                                                if (levels.length === 0) return (
+                                                    <div style={{ textAlign: 'center', padding: '60px 20px', color: C.faint }}>
+                                                        <MapIcon size={48} style={{ opacity: 0.2, marginBottom: 16 }} />
+                                                        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 8 }}>Nenhum card atribuído ao mapa</div>
+                                                        <div style={{ fontSize: '0.85rem' }}>Use o Editor de Mapa para organizar seus flashcards em níveis</div>
+                                                    </div>
+                                                );
 
-                                    {/* Shuffle */}
-                                    <button onClick={() => setShuffled(!shuffled)} style={{
-                                        padding: '8px 16px', borderRadius: 10,
-                                        border: `1px solid ${shuffled ? C.primary : 'transparent'}`,
-                                        background: shuffled ? `${C.primary}15` : 'transparent',
-                                        color: shuffled ? C.primary : C.faint, cursor: 'pointer',
-                                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                                        transition: 'all 0.2s', flexShrink: 0, fontWeight: 700, fontSize: '0.75rem'
-                                    }}>
-                                        <Shuffle size={18} />
-                                        <span>Aleatório</span>
-                                    </button>
-                                </div>
+                                                // Use shared memo for phases
+                                                const allPhases = mapPhases;
+                                                const levelPhaseMap: Record<number, typeof mapPhases> = {};
+                                                levels.forEach(lvl => {
+                                                    levelPhaseMap[lvl] = allPhases.filter(ph => ph.levelNum === lvl);
+                                                });
 
-                                <div style={{ width: '100%' }}>
-                                    {
-                                        layout === 'path' && notebookCards.length > 0 ? (() => {
-                                            const assignedCards = notebookCards.filter(c => (c.level || 0) > 0);
-                                            const levels = Array.from(new Set(assignedCards.map(c => c.level || 0))).sort((a, b) => a - b);
-                                            if (levels.length === 0) return (
-                                                <div style={{ textAlign: 'center', padding: '60px 20px', color: C.faint }}>
-                                                    <MapIcon size={48} style={{ opacity: 0.2, marginBottom: 16 }} />
-                                                    <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 8 }}>Nenhum card atribuído ao mapa</div>
-                                                    <div style={{ fontSize: '0.85rem' }}>Use o Editor de Mapa para organizar seus flashcards em níveis</div>
-                                                </div>
-                                            );
+                                                // Phase is complete when all cards have been reviewed at least 3 times (matches the node ring logic)
+                                                const phaseCompleted = allPhases.map(ph => ph.cards.length > 0 && ph.cards.every(c => (c.reviewCount || 0) >= 3));
 
-                                            // Use shared memo for phases
-                                            const allPhases = mapPhases;
-                                            const levelPhaseMap: Record<number, typeof mapPhases> = {};
-                                            levels.forEach(lvl => {
-                                                levelPhaseMap[lvl] = allPhases.filter(ph => ph.levelNum === lvl);
-                                            });
+                                                // Unlock next phase when previous phase is completed fully
+                                                const phaseUnlocked = allPhases.map((_, i) => i === 0 || phaseCompleted[i - 1]);
 
-                                            // Phase is complete when all cards have been reviewed at least 3 times (matches the node ring logic)
-                                            const phaseCompleted = allPhases.map(ph => ph.cards.length > 0 && ph.cards.every(c => (c.reviewCount || 0) >= 3));
+                                                return (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', alignItems: 'center', paddingBottom: 60 }}>
+                                                        {levels.map((lvl, lvlIdx) => {
+                                                            const phases = levelPhaseMap[lvl];
+                                                            const lvlCards = assignedCards.filter(c => c.level === lvl);
+                                                            const lvlMastered = lvlCards.filter(c => (c.reviewCount || 0) >= 3).length;
+                                                            const lvlComplete = lvlMastered === lvlCards.length && lvlCards.length > 0;
+                                                            const numPhases = phases.length;
+                                                            const NODE_SPACING = 100;
+                                                            const NODE_SIZE = 56;
 
-                                            // Unlock next phase when previous phase is completed fully
-                                            const phaseUnlocked = allPhases.map((_, i) => i === 0 || phaseCompleted[i - 1]);
-
-                                            return (
-                                                <div style={{ display: 'flex', flexDirection: 'column', width: '100%', alignItems: 'center', paddingBottom: 60 }}>
-                                                    {levels.map((lvl, lvlIdx) => {
-                                                        const phases = levelPhaseMap[lvl];
-                                                        const lvlCards = assignedCards.filter(c => c.level === lvl);
-                                                        const lvlMastered = lvlCards.filter(c => (c.reviewCount || 0) >= 3).length;
-                                                        const lvlComplete = lvlMastered === lvlCards.length && lvlCards.length > 0;
-                                                        const numPhases = phases.length;
-                                                        const NODE_SPACING = 100;
-                                                        const NODE_SIZE = 56;
-
-                                                        return (
-                                                            <div key={lvl} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 16 }}>
-                                                                {/* Level Header */}
-                                                                <div style={{
-                                                                    display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                                                    gap: 8, marginBottom: 20, marginTop: lvlIdx > 0 ? 16 : 0,
-                                                                    position: 'relative', zIndex: 2
-                                                                }}>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: 320 }}>
-                                                                        <div style={{ height: 1, flex: 1, background: lvlComplete ? '#22C55E' : C.border }} />
-                                                                        <div style={{
-                                                                            padding: '10px 24px', borderRadius: 16,
-                                                                            background: lvlComplete ? 'rgba(34,197,94,0.08)' : C.surface,
-                                                                            border: `2px solid ${lvlComplete ? '#22C55E' : C.border}`,
-                                                                            fontWeight: 900, fontSize: '0.85rem',
-                                                                            color: lvlComplete ? '#22C55E' : C.text,
-                                                                            display: 'flex', alignItems: 'center', gap: 10,
-                                                                            boxShadow: '0 4px 16px rgba(0,0,0,0.06)'
-                                                                        }}>
-                                                                            {lvlComplete ? <Check size={16} strokeWidth={3} /> : <GraduationCap size={16} />}
-                                                                            NÍVEL {lvl}
-                                                                        </div>
-                                                                        <div style={{ height: 1, flex: 1, background: lvlComplete ? '#22C55E' : C.border }} />
-                                                                    </div>
-                                                                    {/* Phase pills — 1 indicator per phase */}
+                                                            return (
+                                                                <div key={lvl} style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 16 }}>
+                                                                    {/* Level Header */}
                                                                     <div style={{
-                                                                        display: 'flex', alignItems: 'center', gap: 6,
-                                                                        background: C.bg, padding: '4px 8px', borderRadius: 8
+                                                                        display: 'flex', flexDirection: 'column', alignItems: 'center',
+                                                                        gap: 8, marginBottom: 20, marginTop: lvlIdx > 0 ? 16 : 0,
+                                                                        position: 'relative', zIndex: 2
                                                                     }}>
-                                                                        {phases.map((ph, pi) => {
-                                                                            const isComplete = phaseCompleted[ph.globalIdx];
-                                                                            return (
-                                                                                <div key={pi} style={{
-                                                                                    width: 20,
-                                                                                    height: 8,
-                                                                                    borderRadius: 4,
-                                                                                    background: isComplete ? '#22C55E' : C.border,
-                                                                                    transition: 'background 0.4s',
-                                                                                    boxShadow: isComplete ? `0 0 6px rgba(34,197,94,0.4)` : 'none',
-                                                                                }} title={`Fase ${pi + 1} — ${isComplete ? 'Concluída' : 'Pendente'}`} />
-                                                                            );
-                                                                        })}
-                                                                        <span style={{ fontSize: '0.6rem', fontWeight: 800, color: C.faint, marginLeft: 2 }}>
-                                                                            {phases.filter(ph => phaseCompleted[ph.globalIdx]).length}/{phases.length}
-                                                                        </span>
+                                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: 320 }}>
+                                                                            <div style={{ height: 1, flex: 1, background: lvlComplete ? '#22C55E' : C.border }} />
+                                                                            <div style={{
+                                                                                padding: '10px 24px', borderRadius: 16,
+                                                                                background: lvlComplete ? 'rgba(34,197,94,0.08)' : C.surface,
+                                                                                border: `2px solid ${lvlComplete ? '#22C55E' : C.border}`,
+                                                                                fontWeight: 900, fontSize: '0.85rem',
+                                                                                color: lvlComplete ? '#22C55E' : C.text,
+                                                                                display: 'flex', alignItems: 'center', gap: 10,
+                                                                                boxShadow: '0 4px 16px rgba(0,0,0,0.06)'
+                                                                            }}>
+                                                                                {lvlComplete ? <Check size={16} strokeWidth={3} /> : <GraduationCap size={16} />}
+                                                                                NÍVEL {lvl}
+                                                                            </div>
+                                                                            <div style={{ height: 1, flex: 1, background: lvlComplete ? '#22C55E' : C.border }} />
+                                                                        </div>
+                                                                        {/* Phase pills — 1 indicator per phase */}
+                                                                        <div style={{
+                                                                            display: 'flex', alignItems: 'center', gap: 6,
+                                                                            background: C.bg, padding: '4px 8px', borderRadius: 8
+                                                                        }}>
+                                                                            {phases.map((ph, pi) => {
+                                                                                const isComplete = phaseCompleted[ph.globalIdx];
+                                                                                return (
+                                                                                    <div key={pi} style={{
+                                                                                        width: 20,
+                                                                                        height: 8,
+                                                                                        borderRadius: 4,
+                                                                                        background: isComplete ? '#22C55E' : C.border,
+                                                                                        transition: 'background 0.4s',
+                                                                                        boxShadow: isComplete ? `0 0 6px rgba(34,197,94,0.4)` : 'none',
+                                                                                    }} title={`Fase ${pi + 1} — ${isComplete ? 'Concluída' : 'Pendente'}`} />
+                                                                                );
+                                                                            })}
+                                                                            <span style={{ fontSize: '0.6rem', fontWeight: 800, color: C.faint, marginLeft: 2 }}>
+                                                                                {phases.filter(ph => phaseCompleted[ph.globalIdx]).length}/{phases.length}
+                                                                            </span>
+                                                                        </div>
                                                                     </div>
-                                                                </div>
 
-                                                                {/* Single Node for the entire Level with path connection */}
-                                                                <div style={{ position: 'relative', width: 280, display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 20 }}>
-                                                                    {/* The Single Level Node */}
-                                                                    {(() => {
-                                                                        const isLevelUnlocked = lvlIdx === 0 || phases.length === 0 || phaseUnlocked[phases[0].globalIdx];
-                                                                        const firstIncompletePhaseIdx = phases.findIndex(ph => !phaseCompleted[ph.globalIdx]);
-                                                                        const activePhaseIdx = firstIncompletePhaseIdx === -1 ? phases.length - 1 : firstIncompletePhaseIdx;
-                                                                        const activePhaseObj = phases[activePhaseIdx];
+                                                                    {/* Single Node for the entire Level with path connection */}
+                                                                    <div style={{ position: 'relative', width: 280, display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 20 }}>
+                                                                        {/* The Single Level Node */}
+                                                                        {(() => {
+                                                                            const isLevelUnlocked = lvlIdx === 0 || phases.length === 0 || phaseUnlocked[phases[0].globalIdx];
+                                                                            const firstIncompletePhaseIdx = phases.findIndex(ph => !phaseCompleted[ph.globalIdx]);
+                                                                            const activePhaseIdx = firstIncompletePhaseIdx === -1 ? phases.length - 1 : firstIncompletePhaseIdx;
+                                                                            const activePhaseObj = phases[activePhaseIdx];
 
-                                                                        const targetPhaseGlobalIdx = activePhaseObj ? activePhaseObj.globalIdx : 0;
-                                                                        const isCurrentLevel = studyPhase >= (phases[0]?.globalIdx || 0) + 1 && studyPhase <= (phases[phases.length - 1]?.globalIdx || -1) + 1;
+                                                                            const targetPhaseGlobalIdx = activePhaseObj ? activePhaseObj.globalIdx : 0;
+                                                                            const isCurrentLevel = studyPhase >= (phases[0]?.globalIdx || 0) + 1 && studyPhase <= (phases[phases.length - 1]?.globalIdx || -1) + 1;
 
-                                                                        const amplitude = 60;
-                                                                        const offsetX = Math.sin(lvlIdx * 1.5) * amplitude;
-                                                                        const thisX = 140 + offsetX;
+                                                                            const amplitude = 60;
+                                                                            const offsetX = Math.sin(lvlIdx * 1.5) * amplitude;
+                                                                            const thisX = 140 + offsetX;
 
-                                                                        // Calculate pPct based on reviewCount (independent of errs)
-                                                                        let pPct = 0;
-                                                                        if (activePhaseObj && !lvlComplete) {
-                                                                            const totalPoints = activePhaseObj.cards.length * 3;
-                                                                            const currentPoints = activePhaseObj.cards.reduce((acc, c) => acc + Math.min(c.reviewCount || 0, 3), 0);
-                                                                            pPct = totalPoints > 0 ? currentPoints / totalPoints : 0;
-                                                                            if (pPct > 1) pPct = 1;
-                                                                        }
+                                                                            // Calculate pPct based on reviewCount (independent of errs)
+                                                                            let pPct = 0;
+                                                                            if (activePhaseObj && !lvlComplete) {
+                                                                                const totalPoints = activePhaseObj.cards.length * 3;
+                                                                                const currentPoints = activePhaseObj.cards.reduce((acc, c) => acc + Math.min(c.reviewCount || 0, 3), 0);
+                                                                                pPct = totalPoints > 0 ? currentPoints / totalPoints : 0;
+                                                                                if (pPct > 1) pPct = 1;
+                                                                            }
 
-                                                                        const phaseColors = [
-                                                                            { bg: C.primary, border: '#2563EB', text: '#fff' },
-                                                                            { bg: '#FBBF24', border: '#F59E0B', text: '#92400E' },
-                                                                            { bg: '#F97316', border: '#EA580C', text: '#fff' },
-                                                                            { bg: '#EC4899', border: '#DB2777', text: '#fff' },
-                                                                            { bg: '#8B5CF6', border: '#7C3AED', text: '#fff' },
-                                                                            { bg: '#14B8A6', border: '#0D9488', text: '#fff' },
-                                                                        ];
+                                                                            const phaseColors = [
+                                                                                { bg: C.primary, border: '#2563EB', text: '#fff' },
+                                                                                { bg: '#FBBF24', border: '#F59E0B', text: '#92400E' },
+                                                                                { bg: '#F97316', border: '#EA580C', text: '#fff' },
+                                                                                { bg: '#EC4899', border: '#DB2777', text: '#fff' },
+                                                                                { bg: '#8B5CF6', border: '#7C3AED', text: '#fff' },
+                                                                                { bg: '#14B8A6', border: '#0D9488', text: '#fff' },
+                                                                            ];
 
-                                                                        let bgColor: string = C.surface; let borderColor: string = C.border; let iconColor: string = C.faint;
-                                                                        if (lvlComplete) {
-                                                                            bgColor = '#22C55E'; borderColor = '#16A34A'; iconColor = '#fff';
-                                                                        } else if (!isLevelUnlocked) {
-                                                                            bgColor = C.hover; borderColor = C.border; iconColor = C.faint;
-                                                                        } else {
-                                                                            const cTheme = phaseColors[activePhaseIdx % phaseColors.length];
-                                                                            bgColor = cTheme.bg; borderColor = cTheme.border; iconColor = cTheme.text;
-                                                                        }
+                                                                            let bgColor: string = C.surface; let borderColor: string = C.border; let iconColor: string = C.faint;
+                                                                            if (lvlComplete) {
+                                                                                bgColor = '#22C55E'; borderColor = '#16A34A'; iconColor = '#fff';
+                                                                            } else if (!isLevelUnlocked) {
+                                                                                bgColor = C.hover; borderColor = C.border; iconColor = C.faint;
+                                                                            } else {
+                                                                                const cTheme = phaseColors[activePhaseIdx % phaseColors.length];
+                                                                                bgColor = cTheme.bg; borderColor = cTheme.border; iconColor = cTheme.text;
+                                                                            }
 
-                                                                        const r = NODE_SIZE / 2 + 5;
-                                                                        const circ = 2 * Math.PI * r;
+                                                                            const r = NODE_SIZE / 2 + 5;
+                                                                            const circ = 2 * Math.PI * r;
 
-                                                                        return (
-                                                                            <>
-                                                                                {/* Curve 1: Header X -> Node X */}
-                                                                                <svg style={{ position: 'absolute', top: -20, left: 0, width: 280, height: 20 + NODE_SIZE / 2, overflow: 'visible', zIndex: -1, pointerEvents: 'none' }}>
-                                                                                    <path d={`M 140 0 C 140 10, ${thisX} 10, ${thisX} ${20 + NODE_SIZE / 2}`} fill="none" stroke={C.border} strokeWidth="14" strokeLinecap="round" />
-                                                                                    {isLevelUnlocked && (
-                                                                                        <path d={`M 140 0 C 140 10, ${thisX} 10, ${thisX} ${20 + NODE_SIZE / 2}`} fill="none" stroke="#22C55E" strokeWidth="14" strokeLinecap="round" />
-                                                                                    )}
-                                                                                </svg>
-
-                                                                                {/* Curve 2: Node X -> Header X+1 */}
-                                                                                {lvlIdx < levels.length - 1 && (
-                                                                                    <svg style={{ position: 'absolute', top: NODE_SIZE / 2, left: 0, width: 280, height: 80, overflow: 'visible', zIndex: -1, pointerEvents: 'none' }}>
-                                                                                        <path d={`M ${thisX} 0 C ${thisX} 40, 140 40, 140 80`} fill="none" stroke={C.border} strokeWidth="14" strokeLinecap="round" />
-                                                                                        {lvlComplete && (
-                                                                                            <path d={`M ${thisX} 0 C ${thisX} 40, 140 40, 140 80`} fill="none" stroke="#22C55E" strokeWidth="14" strokeLinecap="round" />
+                                                                            return (
+                                                                                <>
+                                                                                    {/* Curve 1: Header X -> Node X */}
+                                                                                    <svg style={{ position: 'absolute', top: -20, left: 0, width: 280, height: 20 + NODE_SIZE / 2, overflow: 'visible', zIndex: -1, pointerEvents: 'none' }}>
+                                                                                        <path d={`M 140 0 C 140 10, ${thisX} 10, ${thisX} ${20 + NODE_SIZE / 2}`} fill="none" stroke={C.border} strokeWidth="14" strokeLinecap="round" />
+                                                                                        {isLevelUnlocked && (
+                                                                                            <path d={`M 140 0 C 140 10, ${thisX} 10, ${thisX} ${20 + NODE_SIZE / 2}`} fill="none" stroke="#22C55E" strokeWidth="14" strokeLinecap="round" />
                                                                                         )}
                                                                                     </svg>
-                                                                                )}
 
-                                                                                <div
-                                                                                    style={{
-                                                                                        width: NODE_SIZE, height: NODE_SIZE,
-                                                                                        transform: `translateX(${offsetX}px)`,
-                                                                                        zIndex: 1, position: 'relative',
-                                                                                        cursor: !isLevelUnlocked ? 'not-allowed' : 'pointer',
-                                                                                        opacity: !isLevelUnlocked ? 0.5 : 1,
-                                                                                        transition: 'opacity 0.2s'
-                                                                                    }}
-                                                                                    onClick={() => {
-                                                                                        if (!isLevelUnlocked) return;
-                                                                                        setTargetLevel(lvl);
-                                                                                        setStudyPhase(targetPhaseGlobalIdx + 1);
-                                                                                        setShuffled(false);
-                                                                                        setView('study');
-                                                                                    }}
-                                                                                >
-                                                                                    <motion.div
-                                                                                        whileHover={!isLevelUnlocked ? {} : { scale: 1.1 }}
-                                                                                        whileTap={!isLevelUnlocked ? {} : { scale: 0.95 }}
-                                                                                        style={{
-                                                                                            width: NODE_SIZE, height: NODE_SIZE, borderRadius: '50%',
-                                                                                            background: bgColor,
-                                                                                            border: `5px solid ${borderColor}`,
-                                                                                            boxShadow: lvlComplete
-                                                                                                ? '0 6px 20px rgba(34,197,94,0.4)'
-                                                                                                : isLevelUnlocked ? `0 6px 20px ${borderColor}80`
-                                                                                                    : '0 4px 12px rgba(0,0,0,0.08)',
-                                                                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                                                            transition: 'all 0.4s'
-                                                                                        }}
-                                                                                    >
-                                                                                        {lvlComplete
-                                                                                            ? <Check color="#fff" size={28} strokeWidth={3} />
-                                                                                            : !isLevelUnlocked
-                                                                                                ? <Lock color={iconColor} size={22} />
-                                                                                                : <span style={{ fontWeight: 900, color: iconColor, fontSize: '1.4rem' }}>{lvl}</span>}
-                                                                                    </motion.div>
-
-                                                                                    {/* Outer circle progress for current active phase */}
-                                                                                    {!lvlComplete && isLevelUnlocked && pPct > 0 && (
-                                                                                        <svg style={{ position: 'absolute', top: -10, left: -10, width: NODE_SIZE + 20, height: NODE_SIZE + 20, zIndex: 3, pointerEvents: 'none', transform: 'rotate(-90deg)' }}>
-                                                                                            <circle cx={(NODE_SIZE + 20) / 2} cy={(NODE_SIZE + 20) / 2} r={r} fill="none" stroke="rgba(0,0,0,0.06)" strokeWidth="6" />
-                                                                                            <circle cx={(NODE_SIZE + 20) / 2} cy={(NODE_SIZE + 20) / 2} r={r} fill="none" stroke={borderColor} strokeWidth="6"
-                                                                                                strokeDasharray={`${pPct * circ} ${circ}`}
-                                                                                                strokeLinecap="round" style={{ transition: 'stroke-dasharray 0.5s ease-out' }} />
+                                                                                    {/* Curve 2: Node X -> Header X+1 */}
+                                                                                    {lvlIdx < levels.length - 1 && (
+                                                                                        <svg style={{ position: 'absolute', top: NODE_SIZE / 2, left: 0, width: 280, height: 80, overflow: 'visible', zIndex: -1, pointerEvents: 'none' }}>
+                                                                                            <path d={`M ${thisX} 0 C ${thisX} 40, 140 40, 140 80`} fill="none" stroke={C.border} strokeWidth="14" strokeLinecap="round" />
+                                                                                            {lvlComplete && (
+                                                                                                <path d={`M ${thisX} 0 C ${thisX} 40, 140 40, 140 80`} fill="none" stroke="#22C55E" strokeWidth="14" strokeLinecap="round" />
+                                                                                            )}
                                                                                         </svg>
                                                                                     )}
 
-                                                                                    {/* Tooltip replacing phase info with Level info */}
-                                                                                    {isLevelUnlocked && !lvlComplete && activePhaseObj && (
+                                                                                    <div
+                                                                                        style={{
+                                                                                            width: NODE_SIZE, height: NODE_SIZE,
+                                                                                            transform: `translateX(${offsetX}px)`,
+                                                                                            zIndex: 1, position: 'relative',
+                                                                                            cursor: !isLevelUnlocked ? 'not-allowed' : 'pointer',
+                                                                                            opacity: !isLevelUnlocked ? 0.5 : 1,
+                                                                                            transition: 'opacity 0.2s'
+                                                                                        }}
+                                                                                        onClick={() => {
+                                                                                            if (!isLevelUnlocked) return;
+                                                                                            setTargetLevel(lvl);
+                                                                                            setStudyPhase(targetPhaseGlobalIdx + 1);
+                                                                                            setShuffled(false);
+                                                                                            setView('study');
+                                                                                        }}
+                                                                                    >
                                                                                         <motion.div
-                                                                                            initial={{ opacity: 0, x: -8, y: '-50%' }} animate={{ opacity: 1, x: 0, y: '-50%' }}
+                                                                                            whileHover={!isLevelUnlocked ? {} : { scale: 1.1 }}
+                                                                                            whileTap={!isLevelUnlocked ? {} : { scale: 0.95 }}
                                                                                             style={{
-                                                                                                position: 'absolute', top: '50%', left: NODE_SIZE + 16,
-                                                                                                background: C.surface, border: `1px solid ${C.border}`,
-                                                                                                padding: '6px 14px', borderRadius: 12, fontSize: '0.8rem', fontWeight: 800,
-                                                                                                color: C.text, boxShadow: '0 6px 20px rgba(0,0,0,0.1)', whiteSpace: 'nowrap',
-                                                                                                display: 'flex', alignItems: 'center', gap: 8
-                                                                                            }}>
-                                                                                            Fase {activePhaseIdx + 1}/{phases.length}
-                                                                                            <span style={{ padding: '2px 8px', background: C.primaryDim, borderRadius: 8, color: C.primary, fontSize: '0.7rem' }}>{Math.round(pPct * 100)}% concluído</span>
+                                                                                                width: NODE_SIZE, height: NODE_SIZE, borderRadius: '50%',
+                                                                                                background: bgColor,
+                                                                                                border: `5px solid ${borderColor}`,
+                                                                                                boxShadow: lvlComplete
+                                                                                                    ? '0 6px 20px rgba(34,197,94,0.4)'
+                                                                                                    : isLevelUnlocked ? `0 6px 20px ${borderColor}80`
+                                                                                                        : '0 4px 12px rgba(0,0,0,0.08)',
+                                                                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                                                                transition: 'all 0.4s'
+                                                                                            }}
+                                                                                        >
+                                                                                            {lvlComplete
+                                                                                                ? <Check color="#fff" size={28} strokeWidth={3} />
+                                                                                                : !isLevelUnlocked
+                                                                                                    ? <Lock color={iconColor} size={22} />
+                                                                                                    : <span style={{ fontWeight: 900, color: iconColor, fontSize: '1.4rem' }}>{lvl}</span>}
                                                                                         </motion.div>
-                                                                                    )}
-                                                                                </div>
-                                                                            </>
-                                                                        );
-                                                                    })()}
+
+                                                                                        {/* Outer circle progress for current active phase */}
+                                                                                        {!lvlComplete && isLevelUnlocked && pPct > 0 && (
+                                                                                            <svg style={{ position: 'absolute', top: -10, left: -10, width: NODE_SIZE + 20, height: NODE_SIZE + 20, zIndex: 3, pointerEvents: 'none', transform: 'rotate(-90deg)' }}>
+                                                                                                <circle cx={(NODE_SIZE + 20) / 2} cy={(NODE_SIZE + 20) / 2} r={r} fill="none" stroke="rgba(0,0,0,0.06)" strokeWidth="6" />
+                                                                                                <circle cx={(NODE_SIZE + 20) / 2} cy={(NODE_SIZE + 20) / 2} r={r} fill="none" stroke={borderColor} strokeWidth="6"
+                                                                                                    strokeDasharray={`${pPct * circ} ${circ}`}
+                                                                                                    strokeLinecap="round" style={{ transition: 'stroke-dasharray 0.5s ease-out' }} />
+                                                                                            </svg>
+                                                                                        )}
+
+                                                                                        {/* Tooltip replacing phase info with Level info */}
+                                                                                        {isLevelUnlocked && !lvlComplete && activePhaseObj && (
+                                                                                            <motion.div
+                                                                                                initial={{ opacity: 0, x: -8, y: '-50%' }} animate={{ opacity: 1, x: 0, y: '-50%' }}
+                                                                                                style={{
+                                                                                                    position: 'absolute', top: '50%', left: NODE_SIZE + 16,
+                                                                                                    background: C.surface, border: `1px solid ${C.border}`,
+                                                                                                    padding: '6px 14px', borderRadius: 12, fontSize: '0.8rem', fontWeight: 800,
+                                                                                                    color: C.text, boxShadow: '0 6px 20px rgba(0,0,0,0.1)', whiteSpace: 'nowrap',
+                                                                                                    display: 'flex', alignItems: 'center', gap: 8
+                                                                                                }}>
+                                                                                                Fase {activePhaseIdx + 1}/{phases.length}
+                                                                                                <span style={{ padding: '2px 8px', background: C.primaryDim, borderRadius: 8, color: C.primary, fontSize: '0.7rem' }}>{Math.round(pPct * 100)}% concluído</span>
+                                                                                            </motion.div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </>
+                                                                            );
+                                                                        })()}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                );
+                                            })() : layout === 'list' ? (
+
+
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                                                    {filtered.map(card => (
+                                                        <div key={card.id} style={{ padding: '20px 24px', borderRadius: 16, background: C.surface, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', transition: 'transform 0.2s', cursor: 'default' }}>
+                                                            <div style={{ flex: 1 }}>
+                                                                <div style={{ fontWeight: 600, fontSize: '1.05rem', color: C.text }}>{card.front}</div>
+                                                                <div style={{ fontSize: '0.85rem', color: C.muted, marginTop: 4 }}>{card.back}</div>
+                                                            </div>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                                        {card.frontAudio && (
+                                                                            <button
+                                                                                onClick={(e) => { e.stopPropagation(); const a = new Audio(card.frontAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
+                                                                                style={{ width: 28, height: 28, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.primary, background: C.primaryDim, border: 'none', cursor: 'pointer' }}
+                                                                                title="Som da Frente"
+                                                                            >
+                                                                                <Volume2 size={14} />
+                                                                            </button>
+                                                                        )}
+                                                                        {card.backAudio && (
+                                                                            <button
+                                                                                onClick={(e) => { e.stopPropagation(); const a = new Audio(card.backAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
+                                                                                style={{ width: 28, height: 28, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.primary, background: C.primaryDim, border: 'none', cursor: 'pointer' }}
+                                                                                title="Som do Verso"
+                                                                            >
+                                                                                <Volume1 size={14} />
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                    {card.streak >= 3 && <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#F59E0B' }}><Flame size={16} fill="#F59E0B" /><span style={{ fontSize: '0.8rem', fontWeight: 800 }}>{card.streak}</span></div>}
+                                                                    {card.category && <span style={{ fontSize: '0.75rem', color: C.primary, background: C.primaryDim, padding: '4px 10px', borderRadius: 8, fontWeight: 700 }}>{card.category}</span>}
+                                                                </div>
+                                                                <div style={{ display: 'flex', alignItems: 'center', borderLeft: `1px solid ${C.border}`, marginLeft: 8, paddingLeft: 12, gap: 4 }}>
+                                                                    <button
+                                                                        onClick={() => startEdit(card)}
+                                                                        style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.primary, background: 'transparent', border: 'none', cursor: 'pointer', opacity: 0.6, transition: 'opacity 0.2s' }}
+                                                                        onMouseEnter={e => e.currentTarget.style.opacity = '1'}
+                                                                        onMouseLeave={e => e.currentTarget.style.opacity = '0.6'}
+                                                                        title="Editar"
+                                                                    >
+                                                                        <Edit3 size={16} />
+                                                                    </button>
+                                                                    <button
+                                                                        onClick={() => confirm('Excluir este flashcard?') && useAppStore.getState().deleteFlashcard(card.id)}
+                                                                        style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.danger, background: 'transparent', border: 'none', cursor: 'pointer', opacity: 0.6, transition: 'opacity 0.2s' }}
+                                                                        onMouseEnter={e => e.currentTarget.style.opacity = '1'}
+                                                                        onMouseLeave={e => e.currentTarget.style.opacity = '0.6'}
+                                                                        title="Excluir"
+                                                                    >
+                                                                        <Trash2 size={16} />
+                                                                    </button>
                                                                 </div>
                                                             </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            );
-                                        })() : layout === 'list' ? (
-
-
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                                {filtered.map(card => (
-                                                    <div key={card.id} style={{ padding: '20px 24px', borderRadius: 16, background: C.surface, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', transition: 'transform 0.2s', cursor: 'default' }}>
-                                                        <div style={{ flex: 1 }}>
-                                                            <div style={{ fontWeight: 600, fontSize: '1.05rem', color: C.text }}>{card.front}</div>
-                                                            <div style={{ fontSize: '0.85rem', color: C.muted, marginTop: 4 }}>{card.back}</div>
                                                         </div>
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
+                                                    {filtered.map(card => (
+                                                        <div key={card.id} className="group" style={{
+                                                            padding: '24px', borderRadius: 20, background: C.surface, border: `1px solid ${C.border}`,
+                                                            display: 'flex', flexDirection: 'column', gap: 16, transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                                                            position: 'relative', overflow: 'hidden'
+                                                        }}>
+                                                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', textAlign: 'center', minHeight: '100px' }}>
+                                                                <div style={{ fontWeight: 700, fontSize: '1.1rem', color: C.text, lineHeight: 1.4 }}>{card.front}</div>
+                                                                <div style={{ fontSize: '0.85rem', color: C.primary, marginTop: 12, opacity: 0, transition: 'opacity 0.2s' }} className="group-hover:opacity-100">
+                                                                    {card.back}
+                                                                </div>
+                                                            </div>
+
+                                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                                    {card.category ? (
+                                                                        <span style={{ fontSize: '10px', textTransform: 'uppercase', color: C.primary, fontWeight: 900, letterSpacing: '0.5px' }}>{card.category}</span>
+                                                                    ) : (
+                                                                        <span style={{ color: C.faint, fontSize: '10px' }}>Geral</span>
+                                                                    )}
+                                                                </div>
+                                                                <div style={{ display: 'flex', gap: 4 }}>
                                                                     {card.frontAudio && (
                                                                         <button
                                                                             onClick={(e) => { e.stopPropagation(); const a = new Audio(card.frontAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
-                                                                            style={{ width: 28, height: 28, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.primary, background: C.primaryDim, border: 'none', cursor: 'pointer' }}
+                                                                            style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.primary, cursor: 'pointer' }}
                                                                             title="Som da Frente"
                                                                         >
                                                                             <Volume2 size={14} />
@@ -4370,111 +4577,42 @@ export function FlashcardsView() {
                                                                     {card.backAudio && (
                                                                         <button
                                                                             onClick={(e) => { e.stopPropagation(); const a = new Audio(card.backAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
-                                                                            style={{ width: 28, height: 28, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.primary, background: C.primaryDim, border: 'none', cursor: 'pointer' }}
+                                                                            style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.primary, cursor: 'pointer' }}
                                                                             title="Som do Verso"
                                                                         >
                                                                             <Volume1 size={14} />
                                                                         </button>
                                                                     )}
+                                                                    <button onClick={() => startEdit(card)} style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.primary, cursor: 'pointer' }}><Edit3 size={14} /></button>
+                                                                    <button onClick={() => confirm('Excluir este flashcard?') && useAppStore.getState().deleteFlashcard(card.id)} style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.danger, cursor: 'pointer' }}><Trash2 size={14} /></button>
                                                                 </div>
-                                                                {card.streak >= 3 && <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#F59E0B' }}><Flame size={16} fill="#F59E0B" /><span style={{ fontSize: '0.8rem', fontWeight: 800 }}>{card.streak}</span></div>}
-                                                                {card.category && <span style={{ fontSize: '0.75rem', color: C.primary, background: C.primaryDim, padding: '4px 10px', borderRadius: 8, fontWeight: 700 }}>{card.category}</span>}
                                                             </div>
-                                                            <div style={{ display: 'flex', alignItems: 'center', borderLeft: `1px solid ${C.border}`, marginLeft: 8, paddingLeft: 12, gap: 4 }}>
-                                                                <button
-                                                                    onClick={() => startEdit(card)}
-                                                                    style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.primary, background: 'transparent', border: 'none', cursor: 'pointer', opacity: 0.6, transition: 'opacity 0.2s' }}
-                                                                    onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                                                                    onMouseLeave={e => e.currentTarget.style.opacity = '0.6'}
-                                                                    title="Editar"
-                                                                >
-                                                                    <Edit3 size={16} />
-                                                                </button>
-                                                                <button
-                                                                    onClick={() => confirm('Excluir este flashcard?') && useAppStore.getState().deleteFlashcard(card.id)}
-                                                                    style={{ width: 32, height: 32, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.danger, background: 'transparent', border: 'none', cursor: 'pointer', opacity: 0.6, transition: 'opacity 0.2s' }}
-                                                                    onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                                                                    onMouseLeave={e => e.currentTarget.style.opacity = '0.6'}
-                                                                    title="Excluir"
-                                                                >
-                                                                    <Trash2 size={16} />
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        ) : (
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
-                                                {filtered.map(card => (
-                                                    <div key={card.id} className="group" style={{
-                                                        padding: '24px', borderRadius: 20, background: C.surface, border: `1px solid ${C.border}`,
-                                                        display: 'flex', flexDirection: 'column', gap: 16, transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                                                        position: 'relative', overflow: 'hidden'
-                                                    }}>
-                                                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', textAlign: 'center', minHeight: '100px' }}>
-                                                            <div style={{ fontWeight: 700, fontSize: '1.1rem', color: C.text, lineHeight: 1.4 }}>{card.front}</div>
-                                                            <div style={{ fontSize: '0.85rem', color: C.primary, marginTop: 12, opacity: 0, transition: 'opacity 0.2s' }} className="group-hover:opacity-100">
-                                                                {card.back}
-                                                            </div>
-                                                        </div>
 
-                                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                                {card.category ? (
-                                                                    <span style={{ fontSize: '10px', textTransform: 'uppercase', color: C.primary, fontWeight: 900, letterSpacing: '0.5px' }}>{card.category}</span>
-                                                                ) : (
-                                                                    <span style={{ color: C.faint, fontSize: '10px' }}>Geral</span>
-                                                                )}
-                                                            </div>
-                                                            <div style={{ display: 'flex', gap: 4 }}>
-                                                                {card.frontAudio && (
-                                                                    <button
-                                                                        onClick={(e) => { e.stopPropagation(); const a = new Audio(card.frontAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
-                                                                        style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.primary, cursor: 'pointer' }}
-                                                                        title="Som da Frente"
-                                                                    >
-                                                                        <Volume2 size={14} />
-                                                                    </button>
-                                                                )}
-                                                                {card.backAudio && (
-                                                                    <button
-                                                                        onClick={(e) => { e.stopPropagation(); const a = new Audio(card.backAudio); a.volume = settings.flashcardsVolume ?? 0.6; a.play(); }}
-                                                                        style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.primary, cursor: 'pointer' }}
-                                                                        title="Som do Verso"
-                                                                    >
-                                                                        <Volume1 size={14} />
-                                                                    </button>
-                                                                )}
-                                                                <button onClick={() => startEdit(card)} style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.primary, cursor: 'pointer' }}><Edit3 size={14} /></button>
-                                                                <button onClick={() => confirm('Excluir este flashcard?') && useAppStore.getState().deleteFlashcard(card.id)} style={{ padding: '6px', borderRadius: 8, border: 'none', background: 'transparent', color: C.danger, cursor: 'pointer' }}><Trash2 size={14} /></button>
-                                                            </div>
+                                                            {card.streak >= 3 && (
+                                                                <div style={{ position: 'absolute', top: 12, right: 12, display: 'flex', alignItems: 'center', gap: 4, color: '#F59E0B', background: 'rgba(245, 158, 11, 0.1)', padding: '4px 8px', borderRadius: 20 }}>
+                                                                    <Flame size={12} fill="#F59E0B" />
+                                                                    <span style={{ fontSize: '10px', fontWeight: 900 }}>{card.streak}</span>
+                                                                </div>
+                                                            )}
                                                         </div>
+                                                    ))}
+                                                </div>
+                                            )}
 
-                                                        {card.streak >= 3 && (
-                                                            <div style={{ position: 'absolute', top: 12, right: 12, display: 'flex', alignItems: 'center', gap: 4, color: '#F59E0B', background: 'rgba(245, 158, 11, 0.1)', padding: '4px 8px', borderRadius: 20 }}>
-                                                                <Flame size={12} fill="#F59E0B" />
-                                                                <span style={{ fontSize: '10px', fontWeight: 900 }}>{card.streak}</span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                ))}
+                                        {filtered.length === 0 && (
+                                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: C.faint, opacity: 0.8, paddingTop: 60 }}>
+                                                <div style={{ width: 120, height: 120, borderRadius: '50%', background: C.surface, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24, border: `1px solid ${C.border}` }}>
+                                                    <BookOpen size={48} style={{ opacity: 0.2 }} />
+                                                </div>
+                                                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: C.text, marginBottom: 8 }}>Nenhum card por aqui</h3>
+                                                <p style={{ textAlign: 'center', maxWidth: 300, lineHeight: 1.6 }}>Use o botão "+" acima para criar seu primeiro flashcard ou ajuste os filtros.</p>
                                             </div>
                                         )}
-
-                                    {filtered.length === 0 && (
-                                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: C.faint, opacity: 0.8, paddingTop: 60 }}>
-                                            <div style={{ width: 120, height: 120, borderRadius: '50%', background: C.surface, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24, border: `1px solid ${C.border}` }}>
-                                                <BookOpen size={48} style={{ opacity: 0.2 }} />
-                                            </div>
-                                            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: C.text, marginBottom: 8 }}>Nenhum card por aqui</h3>
-                                            <p style={{ textAlign: 'center', maxWidth: 300, lineHeight: 1.6 }}>Use o botão "+" acima para criar seu primeiro flashcard ou ajuste os filtros.</p>
-                                        </div>
-                                    )}
-                                </div>
-                            </>
-                        </div>
-                    )}
+                                    </div>
+                                </>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                 </div>
             </div>
         </div >
