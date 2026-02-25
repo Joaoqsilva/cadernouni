@@ -1097,7 +1097,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
 
         if (isCorrect) {
             setShowCeleb(quality >= 2); // Celebrate on Good/Easy
-            if (quality >= 2) setTimeout(() => setShowCeleb(false), 1500);
+            if (quality >= 2) setTimeout(() => setShowCeleb(false), 1000);
             correctAudioObj.volume = settings.flashcardsVolume ?? 0.6;
             correctAudioObj.currentTime = 0;
             correctAudioObj.play().catch(e => console.error('Erro ao reproduzir:', e));
@@ -1120,20 +1120,19 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
         setAnswered(true);
         setLastAnswer(isCorrect ? 'correct' : 'wrong');
 
-        setTimeout(() => {
-            if (currentIdx < deck.length - 1 || !isCorrect) {
-                setExitAnim(true);
-                setTimeout(() => {
-                    setCurrentIdx(prev => prev + 1);
-                    setIsFlipped(false);
-                    setAnswered(false);
-                    setLastAnswer(null);
-                    setExitAnim(false);
-                }, 250);
-            } else {
-                setIsComplete(true);
-            }
-        }, 400);
+        if (currentIdx < deck.length - 1 || !isCorrect) {
+            setExitAnim(true);
+            setTimeout(() => {
+                setCurrentIdx(prev => prev + 1);
+                setIsFlipped(false);
+                setAnswered(false);
+                setLastAnswer(null);
+                setExitAnim(false);
+                setShowCeleb(false); // Garante que a comemoração não sobreponha o próximo card
+            }, 150); // Transição muito mais rápida
+        } else {
+            setTimeout(() => setIsComplete(true), 300); // Pequeno delay antes da tela final para não ser abrupto
+        }
     };
 
     // MC still uses binary: correct/incorrect
@@ -1144,7 +1143,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
             setIsFlipped(true);
         }
         // Map MC to grades: correct=Good(2), wrong=Again(0)
-        setTimeout(() => handleGrade(isCorrect ? 2 : 0), selectedValue ? 800 : 0);
+        setTimeout(() => handleGrade(isCorrect ? 2 : 0), selectedValue ? 400 : 0);
     };
 
     const handleSpeak = (e: React.MouseEvent) => {
