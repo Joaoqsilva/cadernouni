@@ -96,15 +96,37 @@ export async function saveFlashcards(flashcards: Flashcard[]): Promise<void> {
     const tx = db.transaction('flashcards', 'readwrite');
     const store = tx.objectStore('flashcards');
     await store.clear();
-    for (const card of flashcards) {
-        await store.put(card);
-    }
+    // Parallel puts within same transaction for speed
+    await Promise.all(flashcards.map(card => store.put(card)));
     await tx.done;
 }
 
 export async function saveFlashcard(flashcard: Flashcard): Promise<void> {
     const db = await getDB();
     await db.put('flashcards', flashcard);
+}
+
+export async function deleteFlashcardFromDB(id: string): Promise<void> {
+    const db = await getDB();
+    await db.delete('flashcards', id);
+}
+
+export async function bulkDeleteFlashcardsFromDB(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = await getDB();
+    const tx = db.transaction('flashcards', 'readwrite');
+    const store = tx.objectStore('flashcards');
+    await Promise.all(ids.map(id => store.delete(id)));
+    await tx.done;
+}
+
+export async function bulkSaveFlashcards(flashcards: Flashcard[]): Promise<void> {
+    if (flashcards.length === 0) return;
+    const db = await getDB();
+    const tx = db.transaction('flashcards', 'readwrite');
+    const store = tx.objectStore('flashcards');
+    await Promise.all(flashcards.map(card => store.put(card)));
+    await tx.done;
 }
 
 export async function loadFlashcards(): Promise<Flashcard[]> {

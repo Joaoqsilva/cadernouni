@@ -74,6 +74,7 @@ export interface Flashcard {
     id: string;
     notebookId: string;
     pageId: string;
+    title?: string;
     front: string;
     back: string;
     wrongOptions?: string[];
@@ -154,6 +155,7 @@ export interface UserSettings {
     autoPlayFrontAudio?: boolean;
     autoPlayBackAudio?: boolean;
     pageViewMode?: 'single' | 'dual';
+    devMode?: boolean;
 }
 
 export interface AppState {
@@ -214,13 +216,15 @@ export interface AppState {
 
     // Flashcards
     flashcards: Flashcard[];
-    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }, level?: number) => void;
+    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }, level?: number, title?: string) => void;
     duplicateFlashcard: (id: string, overrides?: Partial<Flashcard>) => void;
     updateFlashcard: (id: string, updates: Partial<Flashcard>) => void;
+    bulkUpdateFlashcards: (ids: string[], updates: Partial<Flashcard>) => void;
     deleteFlashcard: (id: string) => void;
     bulkDeleteFlashcards: (ids: string[]) => void;
-    createMultipleFlashcards: (cards: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }[]) => void;
+    createMultipleFlashcards: (cards: { title?: string, front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }[]) => void;
     reviewFlashcard: (id: string, quality: number) => void;
+    getNextIntervals: (card: Flashcard) => { again: string, hard: string, good: string, easy: string };
     flashcardCategories: FlashcardCategory[];
     addFlashcardCategory: (name: string, notebookId?: string) => void;
     deleteFlashcardCategory: (name: string, notebookId?: string) => void;
@@ -231,6 +235,7 @@ export interface AppState {
     audioLibrary: AudioLibraryItem[];
     addToAudioLibrary: (name: string, data: string, notebookId?: string) => AudioLibraryItem;
     removeFromAudioLibrary: (id: string) => void;
+    bulkRemoveFromAudioLibrary: (ids: string[]) => void;
     updateAudioLibraryItem: (id: string, updates: Partial<AudioLibraryItem>) => void;
     syncAudiosToLibrary: () => void;
 

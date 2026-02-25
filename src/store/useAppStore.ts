@@ -19,9 +19,10 @@ const DEFAULT_SETTINGS: UserSettings = {
     autoPlayFrontAudio: true,
     autoPlayBackAudio: true,
     pageViewMode: 'single',
+    devMode: false,
 };
 import { generateId, stripHtml } from '@/lib/utils';
-import { saveNotebooks, savePages, savePage, saveFlashcards, saveFlashcard, saveTodos, saveTodo, saveSetting, loadNotebooks, loadPages, loadFlashcards, loadTodos, loadSetting, saveAudioLibrary, loadAudioLibrary } from '@/lib/db';
+import { saveNotebooks, savePages, savePage, saveFlashcards, saveFlashcard, deleteFlashcardFromDB, bulkDeleteFlashcardsFromDB, bulkSaveFlashcards, saveTodos, saveTodo, saveSetting, loadNotebooks, loadPages, loadFlashcards, loadTodos, loadSetting, saveAudioLibrary, loadAudioLibrary } from '@/lib/db';
 
 const DEFAULT_NOTEBOOKS: Notebook[] = [
     {
@@ -514,11 +515,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
         saveSetting('flashcardCategories', updatedCategories);
         saveFlashcards(updatedFlashcards);
     },
-    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }, level?: number) => {
+    createFlashcard: (front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, media?: { frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[] }, level?: number, title?: string) => {
         const card: Flashcard = {
             id: generateId(),
             notebookId,
             pageId,
+            title,
             front,
             back,
             category,
@@ -540,7 +542,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
         };
         const flashcards = [...get().flashcards, card];
         set({ flashcards });
-        saveFlashcards(flashcards);
+        saveFlashcard(card);
+
+        // Auto-register category if it doesn't exist yet
+        if (category) {
+            const current = get().flashcardCategories;
+            if (!current.find(c => c.name === category && c.notebookId === notebookId)) {
+                const categories = [...current, { name: category, notebookId }].sort((a, b) => a.name.localeCompare(b.name));
+                set({ flashcardCategories: categories });
+                saveSetting('flashcardCategories', categories);
+            }
+        }
     },
     updateFlashcard: (id: string, updates: Partial<Flashcard>) => {
         const flashcards = get().flashcards.map(f =>
@@ -550,16 +562,31 @@ export const useAppStore = create<AppState>()((set, get) => ({
         const updatedCard = flashcards.find(f => f.id === id);
         if (updatedCard) saveFlashcard(updatedCard);
     },
+    bulkUpdateFlashcards: (ids: string[], updates: Partial<Flashcard>) => {
+        const idSet = new Set(ids);
+        const changed: Flashcard[] = [];
+        const flashcards = get().flashcards.map(f => {
+            if (idSet.has(f.id)) {
+                const updated = { ...f, ...updates };
+                changed.push(updated);
+                return updated;
+            }
+            return f;
+        });
+        set({ flashcards });
+        if (changed.length > 0) bulkSaveFlashcards(changed);
+    },
     deleteFlashcard: (id: string) => {
         const flashcards = get().flashcards.filter(f => f.id !== id);
         set({ flashcards });
-        saveFlashcards(flashcards);
+        deleteFlashcardFromDB(id);
     },
-    createMultipleFlashcards: (cardsData: { front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[], level?: number }[]) => {
+    createMultipleFlashcards: (cardsData: { title?: string, front: string, back: string, pageId: string, notebookId: string, tags?: string[], wrongOptions?: string[], category?: string, frontImage?: string, backImage?: string, frontAudio?: string, backAudio?: string, frontAudios?: string[], backAudios?: string[], level?: number }[]) => {
         const newCards: Flashcard[] = cardsData.map(d => ({
             id: generateId(),
             notebookId: d.notebookId,
             pageId: d.pageId,
+            title: d.title,
             front: d.front,
             back: d.back,
             category: d.category,
@@ -581,7 +608,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
         }));
         const flashcards = [...get().flashcards, ...newCards];
         set({ flashcards });
-        saveFlashcards(flashcards);
+        bulkSaveFlashcards(newCards);
+
+        // Auto-register any new categories
+        const current = get().flashcardCategories;
+        const newCats: { name: string, notebookId?: string }[] = [];
+        cardsData.forEach(d => {
+            if (d.category && !current.find(c => c.name === d.category && c.notebookId === d.notebookId) && !newCats.find(c => c.name === d.category && c.notebookId === d.notebookId)) {
+                newCats.push({ name: d.category, notebookId: d.notebookId });
+            }
+        });
+        if (newCats.length > 0) {
+            const categories = [...current, ...newCats].sort((a, b) => a.name.localeCompare(b.name));
+            set({ flashcardCategories: categories });
+            saveSetting('flashcardCategories', categories);
+        }
     },
     duplicateFlashcard: (id: string, overrides?: Partial<Flashcard>) => {
         const cardToClone = get().flashcards.find(f => f.id === id);
@@ -602,17 +643,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
         };
         const flashcards = [...get().flashcards, newCard];
         set({ flashcards });
-        saveFlashcards(flashcards);
+        saveFlashcard(newCard);
     },
     bulkDeleteFlashcards: (ids: string[]) => {
-        const flashcards = get().flashcards.filter(f => !ids.includes(f.id));
+        const idSet = new Set(ids);
+        const flashcards = get().flashcards.filter(f => !idSet.has(f.id));
         set({ flashcards });
-        saveFlashcards(flashcards);
+        bulkDeleteFlashcardsFromDB(ids);
     },
     resetFlashcardsProgress: (ids: string[]) => {
+        const idSet = new Set(ids);
+        const changed: Flashcard[] = [];
         const flashcards = get().flashcards.map(f => {
-            if (ids.includes(f.id)) {
-                return {
+            if (idSet.has(f.id)) {
+                const reset = {
                     ...f,
                     interval: 0,
                     easeFactor: 2.5,
@@ -622,24 +666,25 @@ export const useAppStore = create<AppState>()((set, get) => ({
                     nextReview: undefined,
                     lastReviewed: undefined
                 };
+                changed.push(reset);
+                return reset;
             }
             return f;
         });
         set({ flashcards });
-        saveFlashcards(flashcards);
+        if (changed.length > 0) bulkSaveFlashcards(changed);
     },
     checkFlashcardExpirations: () => {
         const { flashcards } = get();
         const now = Date.now();
         const EXPIRE_TIME = 48 * 60 * 60 * 1000;
 
-        let hasChanges = false;
+        const changed: Flashcard[] = [];
         const updatedFlashcards = flashcards.map(f => {
             if ((f.level || 1) > 1) {
                 const refDate = f.lastReviewed ? new Date(f.lastReviewed).getTime() : new Date(f.createdAt).getTime();
                 if (now - refDate > EXPIRE_TIME) {
-                    hasChanges = true;
-                    return {
+                    const expired = {
                         ...f,
                         level: 1,
                         phase: 1,
@@ -647,21 +692,24 @@ export const useAppStore = create<AppState>()((set, get) => ({
                         streak: 0,
                         nextReview: undefined
                     };
+                    changed.push(expired);
+                    return expired;
                 }
             }
             return f;
         });
 
-        if (hasChanges) {
+        if (changed.length > 0) {
             set({ flashcards: updatedFlashcards });
-            saveFlashcards(updatedFlashcards);
+            bulkSaveFlashcards(changed);
         }
     },
     moveFlashcardsToEnd: (ids: string[]) => {
         if (!ids.length) return;
         const { flashcards } = get();
-        const toMove = flashcards.filter(f => ids.includes(f.id));
-        const others = flashcards.filter(f => !ids.includes(f.id));
+        const idSet = new Set(ids);
+        const toMove = flashcards.filter(f => idSet.has(f.id));
+        const others = flashcards.filter(f => !idSet.has(f.id));
         const newList = [...others, ...toMove];
         set({ flashcards: newList });
         saveFlashcards(newList);
@@ -681,9 +729,52 @@ export const useAppStore = create<AppState>()((set, get) => ({
         return item;
     },
     removeFromAudioLibrary: (id: string) => {
-        const items = get().audioLibrary.filter(i => i.id !== id);
-        set({ audioLibrary: items });
-        saveAudioLibrary(items);
+        get().bulkRemoveFromAudioLibrary([id]);
+    },
+    bulkRemoveFromAudioLibrary: (ids: string[]) => {
+        const { audioLibrary, flashcards } = get();
+        const itemsToRemove = audioLibrary.filter(i => ids.includes(i.id));
+        if (itemsToRemove.length === 0) return;
+
+        const remainingItems = audioLibrary.filter(i => !ids.includes(i.id));
+        const remainingDatas = new Set(remainingItems.map(i => i.data));
+
+        const audioDatasToRemoveCompletely = new Set(
+            itemsToRemove
+                .map(i => i.data)
+                .filter(data => !remainingDatas.has(data))
+        );
+
+        if (audioDatasToRemoveCompletely.size === 0) {
+            // Only duplicates were removed, library content is still there
+            set({ audioLibrary: remainingItems });
+            saveAudioLibrary(remainingItems);
+            return;
+        }
+
+        const updatedFlashcards = flashcards.map(f => {
+            const hasFront = f.frontAudio && audioDatasToRemoveCompletely.has(f.frontAudio);
+            const frontArrayHasAny = (f.frontAudios || []).some(a => audioDatasToRemoveCompletely.has(a));
+            const hasBack = f.backAudio && audioDatasToRemoveCompletely.has(f.backAudio);
+            const backArrayHasAny = (f.backAudios || []).some(a => audioDatasToRemoveCompletely.has(a));
+
+            if (!hasFront && !frontArrayHasAny && !hasBack && !backArrayHasAny) return f;
+
+            const frontAudios = (f.frontAudios || []).filter(a => !audioDatasToRemoveCompletely.has(a));
+            const backAudios = (f.backAudios || []).filter(a => !audioDatasToRemoveCompletely.has(a));
+
+            return {
+                ...f,
+                frontAudios,
+                backAudios,
+                frontAudio: (f.frontAudio && audioDatasToRemoveCompletely.has(f.frontAudio)) ? (frontAudios[0] || undefined) : f.frontAudio,
+                backAudio: (f.backAudio && audioDatasToRemoveCompletely.has(f.backAudio)) ? (backAudios[0] || undefined) : f.backAudio,
+            };
+        });
+
+        set({ audioLibrary: remainingItems, flashcards: updatedFlashcards });
+        saveAudioLibrary(remainingItems);
+        saveFlashcards(updatedFlashcards);
     },
     updateAudioLibraryItem: (id: string, updates: any) => {
         const items = get().audioLibrary.map(i => i.id === id ? { ...i, ...updates } : i);
@@ -730,44 +821,75 @@ export const useAppStore = create<AppState>()((set, get) => ({
         }
     },
     reviewFlashcard: (id: string, quality: number) => {
-        // SM-2 spaced repetition algorithm
+        // Enhanced SM-2 algorithm with 4 grades:
+        // 0 = Again (complete fail), 1 = Hard (recalled with difficulty), 
+        // 2 = Good (recalled correctly), 3 = Easy (recalled effortlessly)
         const flashcards = get().flashcards.map(f => {
             if (f.id !== id) return f;
 
             let { easeFactor, interval, streak, reviewCount } = f;
             const ef = easeFactor || 2.5;
+            const now = new Date();
 
-            // Quality: 0=Again, 1=Hard, 2=Good, 3=Easy (mapped from our UI)
-            // SM-2 uses 0-5, we map: Again=1, Hard=2, Good=4, Easy=5
-            const sm2Quality = quality === 0 ? 1 : quality === 1 ? 2 : quality === 2 ? 4 : 5;
-
-            // Update ease factor
-            let newEF = ef + (0.1 - (5 - sm2Quality) * (0.08 + (5 - sm2Quality) * 0.02));
-            newEF = Math.max(1.3, newEF);
-
+            let newEF: number;
             let newInterval: number;
             let newStreak: number;
 
-            if (sm2Quality < 3) {
-                // Failed - reset
-                newInterval = 0;
+            if (quality === 0) {
+                // AGAIN — complete reset, card goes back to learning
+                newEF = Math.max(1.3, ef - 0.2);
+                newInterval = 0; // Review again in this session
                 newStreak = 0;
-            } else {
+            } else if (quality === 1) {
+                // HARD — recalled but with difficulty
+                // Slight penalty to EF, shorter interval multiplier
+                newEF = Math.max(1.3, ef - 0.15);
+                newStreak = streak; // Don't reset streak, but don't increase either
+                if (interval === 0) {
+                    newInterval = 1; // 1 day
+                } else if (interval === 1) {
+                    newInterval = 2; // 2 days instead of jumping to 6
+                } else {
+                    newInterval = Math.max(interval + 1, Math.round(interval * 1.2)); // Grow slowly
+                }
+            } else if (quality === 2) {
+                // GOOD — standard correct recall
+                newEF = Math.max(1.3, ef + 0.0); // Keep EF stable on Good
                 newStreak = streak + 1;
                 if (interval === 0) {
-                    newInterval = 1;
+                    newInterval = 1; // 1 day
                 } else if (interval === 1) {
-                    newInterval = 6;
+                    newInterval = 6; // 6 days (standard SM-2)
                 } else {
-                    newInterval = Math.round(interval * newEF);
+                    newInterval = Math.round(interval * ef);
+                }
+            } else {
+                // EASY — effortless recall, boost interval
+                newEF = Math.max(1.3, ef + 0.15); // Reward ease
+                newStreak = streak + 1;
+                if (interval === 0) {
+                    newInterval = 4; // Skip to 4 days
+                } else if (interval <= 1) {
+                    newInterval = 8; // Skip ahead
+                } else {
+                    newInterval = Math.round(interval * ef * 1.3); // Extra 30% boost
                 }
             }
 
-            const now = new Date();
+            // Fuzz factor: add ±5% randomization to prevent review clustering
+            if (newInterval > 2) {
+                const fuzz = Math.round(newInterval * 0.05);
+                newInterval += Math.floor(Math.random() * (fuzz * 2 + 1)) - fuzz;
+                newInterval = Math.max(1, newInterval);
+            }
+
+            // Cap maximum interval at 365 days
+            newInterval = Math.min(newInterval, 365);
+
             const nextReview = new Date(now.getTime() + newInterval * 24 * 60 * 60 * 1000);
 
             let newErrorHistory = f.errorHistory || [];
-            if (sm2Quality < 3) {
+            if (quality === 0) {
                 newErrorHistory = [...newErrorHistory, now.toISOString()];
                 if (newErrorHistory.length > 50) {
                     newErrorHistory = newErrorHistory.slice(-50);
@@ -779,8 +901,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
                 easeFactor: newEF,
                 interval: newInterval,
                 streak: newStreak,
-                reviewCount: reviewCount + 1,
-                difficulty: Math.max(1, Math.min(5, 6 - sm2Quality)),
+                reviewCount: (reviewCount || 0) + 1,
+                difficulty: quality === 0 ? 5 : quality === 1 ? 4 : quality === 2 ? 3 : 1,
                 lastReviewed: now.toISOString(),
                 nextReview: nextReview.toISOString(),
                 errorHistory: newErrorHistory,
@@ -789,6 +911,42 @@ export const useAppStore = create<AppState>()((set, get) => ({
         set({ flashcards });
         const updatedCard = flashcards.find(f => f.id === id);
         if (updatedCard) saveFlashcard(updatedCard);
+    },
+    // Helper: preview what interval each button would produce for a card
+    getNextIntervals: (card: Flashcard): { again: string, hard: string, good: string, easy: string } => {
+        const ef = card.easeFactor || 2.5;
+        const interval = card.interval || 0;
+
+        const fmt = (days: number): string => {
+            if (days === 0) return 'Agora';
+            if (days === 1) return '1 dia';
+            if (days < 30) return `${days} dias`;
+            if (days < 365) return `${Math.round(days / 30)} mês${Math.round(days / 30) > 1 ? 'es' : ''}`;
+            return `${(days / 365).toFixed(1)} ano${days >= 730 ? 's' : ''}`;
+        };
+
+        // Again
+        const againDays = 0;
+
+        // Hard
+        let hardDays: number;
+        if (interval === 0) hardDays = 1;
+        else if (interval === 1) hardDays = 2;
+        else hardDays = Math.max(interval + 1, Math.round(interval * 1.2));
+
+        // Good
+        let goodDays: number;
+        if (interval === 0) goodDays = 1;
+        else if (interval === 1) goodDays = 6;
+        else goodDays = Math.round(interval * ef);
+
+        // Easy
+        let easyDays: number;
+        if (interval === 0) easyDays = 4;
+        else if (interval <= 1) easyDays = 8;
+        else easyDays = Math.round(interval * ef * 1.3);
+
+        return { again: fmt(againDays), hard: fmt(Math.min(hardDays, 365)), good: fmt(Math.min(goodDays, 365)), easy: fmt(Math.min(easyDays, 365)) };
     },
 
     reorderRootItems: (notebookId: string, itemIds: string[]) => {
