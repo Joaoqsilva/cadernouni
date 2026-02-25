@@ -10,6 +10,8 @@ import {
 import type { Flashcard, FlashcardCategory } from '@/types';
 import correctSoundMp3 from '../Sounds/correct_sound_3.mp3';
 import wrongSoundMp3 from '../Sounds/wrong_answer_3.mp3';
+import { generateJapaneseTTS, hasJapanese, extractJapanese } from '@/lib/tts';
+import { generateId } from '@/lib/utils';
 
 // ─── Theme tokens ───
 const C = {
@@ -218,7 +220,7 @@ function shuffleArray<T>(array: T[]): T[] {
     return result;
 }
 
-type ViewMode = 'notebooks' | 'manage' | 'study' | 'study-errors' | 'create' | 'edit' | 'bulk' | 'bulk-edit' | 'categories' | 'stats' | 'map-editor' | 'audio-library';
+type ViewMode = 'notebooks' | 'manage' | 'study' | 'study-errors' | 'create' | 'edit' | 'bulk' | 'bulk-edit' | 'categories' | 'stats' | 'map-editor' | 'audio-library' | 'developer';
 
 // ======================== BULK EDIT ========================
 function BulkEditForm({ cards, onClose }: { cards: Flashcard[], onClose: () => void }) {
@@ -232,8 +234,9 @@ function BulkEditForm({ cards, onClose }: { cards: Flashcard[], onClose: () => v
 
     useEffect(() => {
         const initialText = cards.map(c => {
+            const titlePart = c.title ? `{${c.title}} ` : '';
             const parts = [c.front, c.back, ...(c.wrongOptions || [])];
-            return parts.join(` ${separator} `);
+            return titlePart + parts.join(` ${separator} `);
         }).join('\n');
         setText(initialText);
         // Set initial category if all cards share the same one (safe check for empty cards)
@@ -255,19 +258,35 @@ function BulkEditForm({ cards, onClose }: { cards: Flashcard[], onClose: () => v
         if (isAddingNewCat && newCatName.trim()) finalCat = newCatName.trim();
 
         return text.split('\n')
-            .map(line => line.split(separator))
-            .filter(parts => parts.length >= 2 && parts[0].trim() && parts[1].trim())
-            .map((parts, i) => {
+            .map((line, i) => {
+                let title: string | undefined = undefined;
+                let content = line;
+
+                const titleMatch = line.match(/^\{(.*?)\}/);
+                if (titleMatch) {
+                    title = titleMatch[1].trim();
+                    content = line.replace(/^\{.*?\}/, '').trim();
+                }
+
+                if (content.startsWith(separator)) {
+                    content = content.substring(content.indexOf(separator) + separator.length).trim();
+                }
+
+                const parts = content.split(separator).map(p => p.trim()).filter(Boolean);
+                if (parts.length < 2) return null;
+
                 const originalCard = cards[i];
                 return {
-                    front: parts[0].trim(),
-                    back: parts[1].trim(),
-                    wrongOptions: parts.slice(2).map(p => p.trim()).filter(p => p !== ''),
+                    title,
+                    front: parts[0],
+                    back: parts[1],
+                    wrongOptions: parts.slice(2),
                     notebookId: originalCard?.notebookId || activeNotebookId || '',
                     category: finalCat || undefined,
                     pageId: originalCard?.pageId || activePageId || ''
                 };
-            });
+            })
+            .filter((c): c is NonNullable<typeof c> => c !== null && !!c.front && !!c.back);
     }, [text, separator, cards, activeNotebookId, activePageId, category, isAddingNewCat, newCatName]);
 
     const handleSave = () => {
@@ -276,7 +295,8 @@ function BulkEditForm({ cards, onClose }: { cards: Flashcard[], onClose: () => v
 
         setIsSaving(true);
         if (isAddingNewCat && newCatName.trim()) {
-            addFlashcardCategory(newCatName.trim());
+            const nbId = cards.length > 0 ? cards[0].notebookId : activeNotebookId;
+            addFlashcardCategory(newCatName.trim(), nbId || undefined);
         }
 
         // 1. Delete old cards
@@ -373,6 +393,7 @@ function BulkEditForm({ cards, onClose }: { cards: Flashcard[], onClose: () => v
                     <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase' }}>Vista Prévia do Resultado ({parsedCards.length})</label>
                     {parsedCards.map((c, i) => (
                         <div key={i} style={{ padding: '12px 16px', background: C.surface, borderRadius: 12, border: `1px solid ${C.border}`, fontSize: '0.85rem' }}>
+                            {c.title && <div style={{ fontSize: '0.65rem', fontWeight: 900, color: C.primary, textTransform: 'uppercase', marginBottom: 4 }}>{c.title}</div>}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                                 <div style={{ fontWeight: 700, color: C.text }}>{c.front}</div>
                                 {c.category && <span style={{ fontSize: '0.65rem', color: C.primary, background: C.primaryDim, padding: '2px 6px', borderRadius: 6, fontWeight: 800 }}>{c.category}</span>}
@@ -401,6 +422,7 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
     const { updateFlashcard, notebooks, addFlashcardCategory, flashcards, flashcardCategories } = useAppStore();
     const [front, setFront] = useState(card.front);
     const [back, setBack] = useState(card.back);
+    const [title, setTitle] = useState(card.title || '');
     const selectedNotebook = card.notebookId;
     const [category, setCategory] = useState(card.category || '');
     const [isAddingNewCat, setIsAddingNewCat] = useState(false);
@@ -414,6 +436,7 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
     const [backAudios, setBackAudios] = useState<string[]>(card.backAudios || (card.backAudio ? [card.backAudio] : []));
     const [level, setLevel] = useState<number>(card.level || 1);
     const [audioTarget, setAudioTarget] = useState<'front' | 'back' | null>(null);
+    const [isGeneratingAudio, setIsGeneratingAudio] = useState<'front' | 'back' | null>(null);
 
     const [isPreviewFlipped, setIsPreviewFlipped] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -432,11 +455,40 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
     const handleAudioUpload = (side: 'front' | 'back') =>
         triggerMultipleFileUpload('audio/*', (files) => {
             const addedAudios = files.map(f => {
-                const added = useAppStore.getState().addToAudioLibrary(`Áudio ${side === 'front' ? 'Frente' : 'Verso'} - ${card.front.substring(0, 10) || 'Novo'}...`, f.base64, selectedNotebook);
+                const originalName = f.name.replace(/\.[^/.]+$/, "");
+                const added = useAppStore.getState().addToAudioLibrary(originalName, f.base64, selectedNotebook);
                 return added.data;
             });
             side === 'front' ? setFrontAudios(prev => [...prev, ...addedAudios]) : setBackAudios(prev => [...prev, ...addedAudios]);
         });
+
+    const handleGenerateAudioLocal = async (side: 'front' | 'back') => {
+        const textToRead = side === 'front' ? front : back;
+        if (!textToRead.trim()) return;
+        setIsGeneratingAudio(side);
+        try {
+            const result = await generateJapaneseTTS(textToRead);
+            if ('audio' in result) {
+                const added = useAppStore.getState().addToAudioLibrary(
+                    `${(result.textRead || textToRead).substring(0, 15)}`,
+                    result.audio,
+                    selectedNotebook
+                );
+                side === 'front' ? setFrontAudios(prev => [...prev, added.data]) : setBackAudios(prev => [...prev, added.data]);
+            } else if ('error' in result) {
+                if (result.error === 'no_japanese') {
+                    alert('Nenhum caractere japonês encontrado no texto. Escreva em Hiragana, Katakana ou Kanji.');
+                } else {
+                    alert('Erro ao conectar com o serviço de TTS. Verifique sua conexão com a internet.');
+                }
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao gerar áudio. Tente novamente.');
+        } finally {
+            setIsGeneratingAudio(null);
+        }
+    };
 
     const handleSave = () => {
         if (!front.trim() || !back.trim()) return;
@@ -453,6 +505,7 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
             updateFlashcard(card.id, {
                 front: front.trim(),
                 back: back.trim(),
+                title: title.trim().replace(/^\{+/, '').replace(/\}+$/, '') || undefined,
                 notebookId: selectedNotebook,
                 wrongOptions: wrongs.length > 0 ? wrongs : [],
                 category: finalCat || undefined,
@@ -504,6 +557,10 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                                 </div>
                             )}
                         </div>
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: 8, color: C.faint, textTransform: 'uppercase' }}>Título (Opcional)</label>
+                            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Ex: Vocabulário, Gramática..." style={inputStyle} />
+                        </div>
                     </div>
 
                     {/* Level managed via map */}
@@ -515,6 +572,9 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                                 <div style={{ display: 'flex', gap: 4 }}>
                                     <button onClick={() => setAudioTarget('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
+                                    </button>
+                                    <button onClick={() => handleGenerateAudioLocal('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${C.primary}`, background: 'transparent', color: C.primary, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Gerar Áudio Japonês" disabled={isGeneratingAudio === 'front'}>
+                                        <Sparkles size={14} className={isGeneratingAudio === 'front' ? "animate-spin" : ""} /> {isGeneratingAudio === 'front' ? 'Gerando...' : 'Gerar 🎌'}
                                     </button>
                                     <button onClick={() => handleAudioUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
                                         <Volume2 size={14} /> {frontAudios.length ? `Adicionar+ (${frontAudios.length})` : 'Upload'}
@@ -551,6 +611,9 @@ function EditCardForm({ card, onClose }: { card: Flashcard, onClose: () => void 
                                 <div style={{ display: 'flex', gap: 4 }}>
                                     <button onClick={() => setAudioTarget('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
+                                    </button>
+                                    <button onClick={() => handleGenerateAudioLocal('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${C.primary}`, background: 'transparent', color: C.primary, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Gerar Áudio Japonês" disabled={isGeneratingAudio === 'back'}>
+                                        <Sparkles size={14} className={isGeneratingAudio === 'back' ? "animate-spin" : ""} /> {isGeneratingAudio === 'back' ? 'Gerando...' : 'Gerar 🎌'}
                                     </button>
                                     <button onClick={() => handleAudioUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
                                         <Volume2 size={14} /> {backAudios.length ? `Adicionar+ (${backAudios.length})` : 'Upload'}
@@ -663,13 +726,33 @@ function BulkCreateForm({ onClose, notebookId }: { onClose: () => void, notebook
     const parsedCards = useMemo(() => {
         if (!text.trim()) return [];
         return text.split('\n')
-            .map(line => line.split(separator))
-            .filter(parts => parts.length >= 2 && parts[0].trim() && parts[1].trim())
-            .map(parts => ({
-                front: parts[0].trim(),
-                back: parts[1].trim(),
-                wrongOptions: parts.slice(2).map(p => p.trim()).filter(p => p !== '')
-            }));
+            .map(line => {
+                let title: string | undefined = undefined;
+                let content = line;
+
+                // Extract title from {} but store it without the braces
+                const titleMatch = line.match(/^\{(.*?)\}/);
+                if (titleMatch) {
+                    title = titleMatch[1].trim();
+                    content = line.replace(/^\{.*?\}/, '').trim();
+                }
+
+                // If the line starts with separator, remove leading separators
+                if (content.startsWith(separator)) {
+                    content = content.substring(content.indexOf(separator) + separator.length).trim();
+                }
+
+                const parts = content.split(separator).map(p => p.trim()).filter(Boolean);
+                if (parts.length < 2) return null;
+
+                return {
+                    title,
+                    front: parts[0],
+                    back: parts[1],
+                    wrongOptions: parts.slice(2)
+                };
+            })
+            .filter((c): c is NonNullable<typeof c> => c !== null && !!c.front && !!c.back);
     }, [text, separator]);
 
     const handleSubmit = () => {
@@ -785,6 +868,7 @@ function BulkCreateForm({ onClose, notebookId }: { onClose: () => void, notebook
                         <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase', letterSpacing: '1px' }}>Vista Prévia ({parsedCards.length})</label>
                         {parsedCards.map((c, i) => (
                             <div key={i} style={{ padding: '12px 16px', background: C.surface, borderRadius: 12, border: `1px solid ${C.border}`, fontSize: '0.85rem' }}>
+                                {c.title && <div style={{ fontSize: '0.65rem', fontWeight: 900, color: C.primary, textTransform: 'uppercase', marginBottom: 4 }}>{c.title}</div>}
                                 <div style={{ fontWeight: 700, color: C.text, marginBottom: 4 }}>{c.front}</div>
                                 <div style={{ color: C.primary, fontWeight: 600, fontSize: '0.8rem' }}>✓ {c.back}</div>
                                 {c.wrongOptions.length > 0 && (
@@ -828,7 +912,7 @@ function playSequentialAudios(audios: string[], volume: number) {
 
 // ======================== STUDY SESSION ========================
 function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => void }) {
-    const { reviewFlashcard, settings, moveFlashcardsToEnd } = useAppStore();
+    const { reviewFlashcard, getNextIntervals, settings, moveFlashcardsToEnd } = useAppStore();
     const [deck, setDeck] = useState<Flashcard[]>([]);
     const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set());
     const [currentIdx, setCurrentIdx] = useState(0);
@@ -989,9 +1073,11 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
             if (e.code === 'Space') {
                 e.preventDefault();
                 handleFlip();
-            } else if (isFlipped && !answered) {
-                if (e.key === '1') handleAnswer(false);
-                if (e.key === '2') handleAnswer(true);
+            } else if (isFlipped && !answered && mcOptions.length === 0) {
+                if (e.key === '1') handleGrade(0);
+                if (e.key === '2') handleGrade(1);
+                if (e.key === '3') handleGrade(2);
+                if (e.key === '4') handleGrade(3);
             }
         };
         window.addEventListener('keydown', handleKeyDown);
@@ -1002,30 +1088,28 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
         if (!answered) setIsFlipped(!isFlipped);
     };
 
-    const handleAnswer = (isCorrect: boolean, selectedValue?: string) => {
+    // Grade-based answer handler: 0=Again, 1=Hard, 2=Good, 3=Easy
+    const handleGrade = (quality: number) => {
         if (!currentCard) return;
         setReviewedIds(prev => new Set(prev).add(currentCard.id));
-        if (selectedValue) {
-            setSelectedMc(selectedValue);
-            setIsFlipped(true);
-        }
+
+        const isCorrect = quality >= 1; // Hard, Good, Easy all count as correct
 
         if (isCorrect) {
-            setShowCeleb(true);
-            setTimeout(() => setShowCeleb(false), 1500);
+            setShowCeleb(quality >= 2); // Celebrate on Good/Easy
+            if (quality >= 2) setTimeout(() => setShowCeleb(false), 1000);
             correctAudioObj.volume = settings.flashcardsVolume ?? 0.6;
-            correctAudioObj.currentTime = 0; // Reseta para caso o áudio anterior ainda esteja tocando
+            correctAudioObj.currentTime = 0;
             correctAudioObj.play().catch(e => console.error('Erro ao reproduzir:', e));
         } else {
             wrongAudioObj.volume = settings.flashcardsVolume ?? 0.6;
             wrongAudioObj.currentTime = 0;
             wrongAudioObj.play().catch(e => console.error('Erro ao reproduzir:', e));
-
-            // Adiciona o card ao final do deck para repetir depois
+            // Again: re-add card to end of deck for this session
             setDeck(prev => [...prev, currentCard]);
         }
 
-        reviewFlashcard(currentCard.id, isCorrect ? 2 : 0);
+        reviewFlashcard(currentCard.id, quality);
 
         setSessionStats(prev => ({
             total: prev.total + 1,
@@ -1036,21 +1120,30 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
         setAnswered(true);
         setLastAnswer(isCorrect ? 'correct' : 'wrong');
 
-        // Delayed transition to next card
-        setTimeout(() => {
-            if (currentIdx < deck.length - 1 || !isCorrect) {
-                setExitAnim(true);
-                setTimeout(() => {
-                    setCurrentIdx(prev => prev + 1);
-                    setIsFlipped(false);
-                    setAnswered(false);
-                    setLastAnswer(null);
-                    setExitAnim(false);
-                }, 250);
-            } else {
-                setIsComplete(true);
-            }
-        }, selectedValue ? 1200 : 400);
+        if (currentIdx < deck.length - 1 || !isCorrect) {
+            setExitAnim(true);
+            setTimeout(() => {
+                setCurrentIdx(prev => prev + 1);
+                setIsFlipped(false);
+                setAnswered(false);
+                setLastAnswer(null);
+                setExitAnim(false);
+                setShowCeleb(false); // Garante que a comemoração não sobreponha o próximo card
+            }, 150); // Transição muito mais rápida
+        } else {
+            setTimeout(() => setIsComplete(true), 300); // Pequeno delay antes da tela final para não ser abrupto
+        }
+    };
+
+    // MC still uses binary: correct/incorrect
+    const handleAnswer = (isCorrect: boolean, selectedValue?: string) => {
+        if (!currentCard) return;
+        if (selectedValue) {
+            setSelectedMc(selectedValue);
+            setIsFlipped(true);
+        }
+        // Map MC to grades: correct=Good(2), wrong=Again(0)
+        setTimeout(() => handleGrade(isCorrect ? 2 : 0), selectedValue ? 400 : 0);
     };
 
     const handleSpeak = (e: React.MouseEvent) => {
@@ -1262,7 +1355,12 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', position: 'relative', zIndex: 1 }}>
                 {/* Espaço do card */}
 
-                <div style={{ minHeight: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20, width: '100%', maxWidth: 640 }}>
+                <div style={{ minHeight: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', marginBottom: 20, width: '100%', maxWidth: 640, gap: 8 }}>
+                    {currentCard?.title && (
+                        <div style={{ fontSize: '1.1rem', fontWeight: 800, color: C.primary, background: C.primaryDim, padding: '4px 16px', borderRadius: 12, border: `1px solid ${C.primary}30`, animation: 'fadeIn 0.4s' }}>
+                            {currentCard.title.replace(/^\{+/, '').replace(/\}+$/, '')}
+                        </div>
+                    )}
                     {qImage && !isFlipped && <p style={{ fontSize: '1.5rem', fontWeight: 800, color: C.text, textAlign: 'center', lineHeight: 1.4, animation: 'fadeIn 0.3s' }}>{question}</p>}
                     {aImage && isFlipped && <p style={{ fontSize: '1.5rem', fontWeight: 800, color: C.text, textAlign: 'center', lineHeight: 1.4, animation: 'fadeIn 0.3s' }}>{answer}</p>}
                 </div>
@@ -1286,7 +1384,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
                                 <button onClick={handleSpeak} style={{ position: 'absolute', top: 16, right: 20, width: 36, height: 36, borderRadius: 10, border: `1px solid ${qImage ? 'rgba(255,255,255,0.2)' : C.border}`, background: qImage ? 'rgba(0,0,0,0.3)' : C.surface, color: qImage ? 'white' : C.primary, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2 }}><Volume2 size={18} /></button>
                             )}
 
-                            {!qImage && <p style={{ fontSize: '1.75rem', fontWeight: 700, color: C.text, textAlign: 'center', lineHeight: 1.5, zIndex: 2 }}>{isCloze ? clozeQuestion : question}</p>}
+                            {!qImage && <p style={{ fontSize: '2.5rem', fontWeight: 700, color: C.text, textAlign: 'center', lineHeight: 1.3, zIndex: 2 }}>{isCloze ? clozeQuestion : question}</p>}
 
                             <div style={{ position: 'absolute', bottom: 24, color: qImage ? 'white' : C.faint, fontSize: '0.85rem', zIndex: 2, opacity: 0.8 }}>{isCloze ? 'Preencha as lacunas mentalmente' : 'Clique para revelar'}</div>
                         </div>
@@ -1306,7 +1404,7 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
                                 <button onClick={handleSpeak} style={{ position: 'absolute', top: 16, right: 20, width: 36, height: 36, borderRadius: 10, border: `1px solid ${aImage ? 'rgba(255,255,255,0.2)' : C.primaryDim}`, background: aImage ? 'rgba(0,0,0,0.3)' : C.bg, color: aImage ? 'white' : C.primary, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2 }}><Volume2 size={18} /></button>
                             )}
 
-                            {!aImage && <p style={{ fontSize: '1.75rem', fontWeight: 700, color: C.text, textAlign: 'center', lineHeight: 1.5, zIndex: 2 }}>{isCloze ? clozeAnswer : answer}</p>}
+                            {!aImage && <p style={{ fontSize: '2.5rem', fontWeight: 700, color: C.text, textAlign: 'center', lineHeight: 1.3, zIndex: 2 }}>{isCloze ? clozeAnswer : answer}</p>}
                         </div>
                     </div>
                 </div>
@@ -1328,13 +1426,22 @@ function StudySession({ cards, onExit }: { cards: Flashcard[]; onExit: () => voi
                             })}
                         </div>
                     ) : isFlipped && !answered ? (
-                        <div style={{ display: 'flex', gap: 20 }}>
-                            <button onClick={() => handleAnswer(false)} style={{ flex: 1, padding: '20px', borderRadius: 16, background: 'rgba(239,68,68,0.1)', color: '#EF4444', border: '1px solid #EF4444', fontSize: '1.25rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-                                <X size={24} /> Errei
-                            </button>
-                            <button onClick={() => handleAnswer(true)} style={{ flex: 1, padding: '20px', borderRadius: 16, background: 'rgba(52,211,153,0.1)', color: '#34D399', border: '1px solid #34D399', fontSize: '1.25rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-                                <Check size={24} /> Acertei
-                            </button>
+                        <div style={{ display: 'flex', gap: 12 }}>
+                            {(() => {
+                                const intervals = currentCard ? getNextIntervals(currentCard) : { again: '', hard: '', good: '', easy: '' };
+                                return [
+                                    { label: 'De Novo', sub: intervals.again, quality: 0, color: '#EF4444', bg: 'rgba(239,68,68,0.08)', key: '1', icon: <RotateCcw size={18} /> },
+                                    { label: 'Difícil', sub: intervals.hard, quality: 1, color: '#F59E0B', bg: 'rgba(245,158,11,0.08)', key: '2', icon: <Flame size={18} /> },
+                                    { label: 'Bom', sub: intervals.good, quality: 2, color: '#3B82F6', bg: 'rgba(59,130,246,0.08)', key: '3', icon: <Check size={18} /> },
+                                    { label: 'Fácil', sub: intervals.easy, quality: 3, color: '#22C55E', bg: 'rgba(34,197,94,0.08)', key: '4', icon: <Zap size={18} /> },
+                                ].map((btn) => (
+                                    <button key={btn.quality} onClick={() => handleGrade(btn.quality)} style={{ flex: 1, padding: '14px 8px', borderRadius: 14, background: btn.bg, color: btn.color, border: `1.5px solid ${btn.color}30`, fontSize: '1rem', fontWeight: 700, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, transition: 'all 0.15s' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{btn.icon} {btn.label}</div>
+                                        <span style={{ fontSize: '0.7rem', fontWeight: 600, opacity: 0.7 }}>{btn.sub}</span>
+                                        <span style={{ fontSize: '0.6rem', opacity: 0.4, fontWeight: 500 }}>({btn.key})</span>
+                                    </button>
+                                ));
+                            })()}
                         </div>
                     ) : null}
                 </div>
@@ -1348,6 +1455,7 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
     const { createFlashcard, notebooks, activePageId, addFlashcardCategory, flashcards, flashcardCategories } = useAppStore();
     const [front, setFront] = useState('');
     const [back, setBack] = useState('');
+    const [title, setTitle] = useState('');
     const selectedNotebook = notebookId;
     const [category, setCategory] = useState('');
     const [isAddingNewCat, setIsAddingNewCat] = useState(false);
@@ -1361,6 +1469,7 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
     const [backAudios, setBackAudios] = useState<string[]>([]);
     const [level, setLevel] = useState<number>(initialLevel || 1);
     const [audioTarget, setAudioTarget] = useState<'front' | 'back' | null>(null);
+    const [isGeneratingAudio, setIsGeneratingAudio] = useState<'front' | 'back' | null>(null);
 
     // Preview state
     const [isPreviewFlipped, setIsPreviewFlipped] = useState(false);
@@ -1380,11 +1489,40 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
     const handleAudioUpload = (side: 'front' | 'back') =>
         triggerMultipleFileUpload('audio/*', (files) => {
             const addedAudios = files.map(f => {
-                const added = useAppStore.getState().addToAudioLibrary(`Áudio ${side === 'front' ? 'Frente' : 'Verso'} - ${front.substring(0, 10) || 'Novo'}...`, f.base64, selectedNotebook);
+                const originalName = f.name.replace(/\.[^/.]+$/, "");
+                const added = useAppStore.getState().addToAudioLibrary(originalName, f.base64, selectedNotebook);
                 return added.data;
             });
             side === 'front' ? setFrontAudios(prev => [...prev, ...addedAudios]) : setBackAudios(prev => [...prev, ...addedAudios]);
         });
+
+    const handleGenerateAudioLocal = async (side: 'front' | 'back') => {
+        const textToRead = side === 'front' ? front : back;
+        if (!textToRead.trim()) return;
+        setIsGeneratingAudio(side);
+        try {
+            const result = await generateJapaneseTTS(textToRead);
+            if ('audio' in result) {
+                const added = useAppStore.getState().addToAudioLibrary(
+                    `${(result.textRead || textToRead).substring(0, 15)}`,
+                    result.audio,
+                    selectedNotebook
+                );
+                side === 'front' ? setFrontAudios(prev => [...prev, added.data]) : setBackAudios(prev => [...prev, added.data]);
+            } else if ('error' in result) {
+                if (result.error === 'no_japanese') {
+                    alert('Nenhum caractere japonês encontrado no texto. Escreva em Hiragana, Katakana ou Kanji.');
+                } else {
+                    alert('Erro ao conectar com o serviço de TTS. Verifique sua conexão com a internet.');
+                }
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Erro ao gerar áudio. Tente novamente.');
+        } finally {
+            setIsGeneratingAudio(null);
+        }
+    };
 
     const handleSubmit = () => {
         if (!front.trim() || !back.trim()) return;
@@ -1399,7 +1537,7 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
 
         // Delay to show animation
         setTimeout(() => {
-            (createFlashcard as any)(front.trim(), back.trim(), activePageId || '', selectedNotebook, [], wrongs.length > 0 ? wrongs : undefined, finalCat || undefined, { frontImage, backImage, frontAudio: frontAudios.length > 0 ? frontAudios[0] : undefined, backAudio: backAudios.length > 0 ? backAudios[0] : undefined, frontAudios, backAudios }, level);
+            createFlashcard(front.trim(), back.trim(), activePageId || '', selectedNotebook, [], wrongs.length > 0 ? wrongs : undefined, finalCat || undefined, { frontImage, backImage, frontAudio: frontAudios.length > 0 ? frontAudios[0] : undefined, backAudio: backAudios.length > 0 ? backAudios[0] : undefined, frontAudios, backAudios }, level, title.trim().replace(/^\{+/, '').replace(/\}+$/, '') || undefined);
             onClose();
         }, 600);
     };
@@ -1449,6 +1587,10 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                                 </div>
                             )}
                         </div>
+                        <div>
+                            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, marginBottom: 8, color: C.faint, textTransform: 'uppercase' }}>Título (Opcional)</label>
+                            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Ex: Vocabulário, Gramática..." style={inputStyle} />
+                        </div>
                     </div>
 
                     {/* Level managed via map */}
@@ -1460,6 +1602,9 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                                 <div style={{ display: 'flex', gap: 4 }}>
                                     <button onClick={() => setAudioTarget('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
+                                    </button>
+                                    <button onClick={() => handleGenerateAudioLocal('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${C.primary}`, background: 'transparent', color: C.primary, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Gerar Áudio Japonês" disabled={isGeneratingAudio === 'front'}>
+                                        <Sparkles size={14} className={isGeneratingAudio === 'front' ? "animate-spin" : ""} /> {isGeneratingAudio === 'front' ? 'Gerando...' : 'Gerar 🎌'}
                                     </button>
                                     <button onClick={() => handleAudioUpload('front')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${frontAudios.length ? C.primary : C.border}`, background: frontAudios.length ? C.primaryDim : 'transparent', color: frontAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
                                         <Volume2 size={14} /> {frontAudios.length ? `Adicionar+ (${frontAudios.length})` : 'Upload'}
@@ -1503,6 +1648,9 @@ function CreateCardForm({ onClose, initialLevel, notebookId }: { onClose: () => 
                                 <div style={{ display: 'flex', gap: 4 }}>
                                     <button onClick={() => setAudioTarget('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Selecionar da Biblioteca">
                                         <Library size={14} /> Bibl.
+                                    </button>
+                                    <button onClick={() => handleGenerateAudioLocal('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${C.primary}`, background: 'transparent', color: C.primary, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Gerar Áudio Japonês" disabled={isGeneratingAudio === 'back'}>
+                                        <Sparkles size={14} className={isGeneratingAudio === 'back' ? "animate-spin" : ""} /> {isGeneratingAudio === 'back' ? 'Gerando...' : 'Gerar 🎌'}
                                     </button>
                                     <button onClick={() => handleAudioUpload('back')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 8, border: `1px solid ${backAudios.length ? C.primary : C.border}`, background: backAudios.length ? C.primaryDim : 'transparent', color: backAudios.length ? C.primary : C.muted, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700 }} title="Upload do Dispositivo">
                                         <Volume2 size={14} /> {backAudios.length ? `Adicionar+ (${backAudios.length})` : 'Upload'}
@@ -1867,10 +2015,113 @@ function AudioLibrarySelector({ onSelect, onCancel }: { onSelect: (data: string)
 
 // ======================== AUDIO LIBRARY VIEW ========================
 function AudioLibraryView({ onBack }: { onBack: () => void }) {
-    const { audioLibrary, addToAudioLibrary, removeFromAudioLibrary, updateAudioLibraryItem, settings } = useAppStore();
+    const { audioLibrary, addToAudioLibrary, removeFromAudioLibrary, updateAudioLibraryItem, settings, flashcards, updateFlashcard } = useAppStore();
     const [searchTerm, setSearchTerm] = useState('');
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editName, setEditName] = useState('');
+    const [isBatchGenerating, setIsBatchGenerating] = useState(false);
+    const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0, currentText: '' });
+    const [isScanning, setIsScanning] = useState(false);
+    const [scanResult, setScanResult] = useState<{ linked: number, created: number, skipped: number } | null>(null);
+
+    const handleSmartScan = () => {
+        if (audioLibrary.length === 0) {
+            alert('A biblioteca está vazia. Adicione áudios primeiro.');
+            return;
+        }
+
+        const { updateFlashcard: storeUpdate, createFlashcard, activePageId, activeNotebookId } = useAppStore.getState();
+
+        if (!activeNotebookId) {
+            alert('Selecione um caderno antes de usar o scanner.');
+            return;
+        }
+
+        if (!confirm(`O Scanner Inteligente irá:\n\n1. Comparar o nome de cada áudio com o texto (frente/verso) dos flashcards\n2. Usa correspondência EXATA (ideal para caracteres japoneses)\n3. Vincula o áudio em AMBOS os lados do card\n4. Se NÃO encontrar nenhum card → cria um novo\n\nDeseja continuar com ${audioLibrary.length} áudios?`)) return;
+
+        setIsScanning(true);
+        let linked = 0;
+        let created = 0;
+        let skipped = 0;
+
+        // Get fresh state for each scan
+        const allFlashcards = useAppStore.getState().flashcards;
+
+        audioLibrary.forEach(audioItem => {
+            const audioName = audioItem.name.trim();
+            if (!audioName) { skipped++; return; }
+
+            const audioNameLower = audioName.toLowerCase();
+            let matched = false;
+
+            // Find ALL matching cards (not just the first)
+            allFlashcards.forEach(card => {
+                const frontTrimmed = card.front.trim();
+                const backTrimmed = card.back.trim();
+                const frontLower = frontTrimmed.toLowerCase();
+                const backLower = backTrimmed.toLowerCase();
+
+                // Exact match only — audio name equals front or back text exactly
+                const isFrontMatch = frontLower === audioNameLower;
+                const isBackMatch = backLower === audioNameLower;
+
+                if (!isFrontMatch && !isBackMatch) return;
+
+                // Get current state of this card (may have been updated by a previous iteration)
+                const currentCard = useAppStore.getState().flashcards.find(f => f.id === card.id);
+                if (!currentCard) return;
+
+                const existingFrontAudios = currentCard.frontAudios || [];
+                const existingBackAudios = currentCard.backAudios || [];
+
+                // Check if already linked
+                const alreadyInFront = existingFrontAudios.includes(audioItem.data);
+                const alreadyInBack = existingBackAudios.includes(audioItem.data);
+
+                if (alreadyInFront && alreadyInBack) return;
+
+                // Insert audio on BOTH sides of the card
+                const updates: any = {};
+                if (!alreadyInFront) {
+                    updates.frontAudios = [...existingFrontAudios, audioItem.data];
+                    updates.frontAudio = currentCard.frontAudio || audioItem.data;
+                }
+                if (!alreadyInBack) {
+                    updates.backAudios = [...existingBackAudios, audioItem.data];
+                    updates.backAudio = currentCard.backAudio || audioItem.data;
+                }
+
+                storeUpdate(currentCard.id, updates);
+                matched = true;
+                linked++;
+            });
+
+            if (!matched) {
+                // No matching card found — create a new one with audio on both sides
+                createFlashcard(
+                    audioItem.name.trim(),
+                    '',
+                    activePageId || '',
+                    activeNotebookId,
+                    [],
+                    undefined,
+                    undefined,
+                    {
+                        frontAudio: audioItem.data,
+                        frontAudios: [audioItem.data],
+                        backAudio: audioItem.data,
+                        backAudios: [audioItem.data],
+                    },
+                    1
+                );
+                created++;
+            }
+        });
+
+        setIsScanning(false);
+        setScanResult({ linked, created, skipped });
+        alert(`✅ Scanner concluído!\n\n🔗 ${linked} vinculações feitas (frente + verso)\n➕ ${created} novos cards criados\n⏭️ ${skipped} áudios ignorados (sem nome)`);
+    };
 
     const filtered = audioLibrary.filter(item =>
         item.name.toLowerCase().includes(searchTerm.toLowerCase())
@@ -1883,6 +2134,23 @@ function AudioLibraryView({ onBack }: { onBack: () => void }) {
                 addToAudioLibrary(name, f.base64);
             }
         });
+    };
+
+    const handleClearLibrary = () => {
+        const password = prompt('Para apagar TODA a biblioteca de áudio, digite a senha:');
+        if (password === '4321') {
+            if (confirm('Tem certeza absoluta? Isso apagará todos os arquivos de áudio da biblioteca e removerá as referências nos seus flashcards. Deseja continuar?')) {
+                const ids = audioLibrary.map(i => i.id);
+                if (ids.length > 0) {
+                    useAppStore.getState().bulkRemoveFromAudioLibrary(ids);
+                    alert('Biblioteca de áudio limpa com sucesso! ✅');
+                } else {
+                    alert('A biblioteca já está vazia.');
+                }
+            }
+        } else if (password !== null) {
+            alert('Senha incorreta! ❌');
+        }
     };
 
     const playAudio = (data: string) => {
@@ -1903,6 +2171,120 @@ function AudioLibraryView({ onBack }: { onBack: () => void }) {
         }
     };
 
+    const handleBatchGenerate = async () => {
+        const cardsNeedingAudio = flashcards.filter(card => {
+            const frontHasJP = hasJapanese(card.front);
+            const backHasJP = hasJapanese(card.back);
+            const frontHasAudio = (card.frontAudios && card.frontAudios.length > 0) || !!card.frontAudio;
+            const backHasAudio = (card.backAudios && card.backAudios.length > 0) || !!card.backAudio;
+            // Card needs audio if:
+            // - Front has Japanese text without audio
+            // - Back has Japanese text without audio
+            // - Front has Japanese but back has NO audio at all (we'll share the front audio)
+            return (frontHasJP && !frontHasAudio) || (backHasJP && !backHasAudio) || (frontHasJP && !backHasAudio);
+        });
+
+        if (cardsNeedingAudio.length === 0) {
+            alert("Todos os flashcards com japonês já possuem áudio nos dois lados! ✅");
+            return;
+        }
+
+        if (!confirm(`Encontrados ${cardsNeedingAudio.length} flashcards precisando de áudio.\n\n• Gera TTS para texto japonês\n• Insere o áudio em AMBOS os lados do card\n\nDeseja continuar?`)) return;
+
+        setIsBatchGenerating(true);
+        let generated = 0;
+        const total = cardsNeedingAudio.length;
+
+        for (let i = 0; i < cardsNeedingAudio.length; i++) {
+            const card = cardsNeedingAudio[i];
+            const frontHasJP = hasJapanese(card.front);
+            const backHasJP = hasJapanese(card.back);
+            const frontHasAudio = (card.frontAudios && card.frontAudios.length > 0) || !!card.frontAudio;
+            const backHasAudio = (card.backAudios && card.backAudios.length > 0) || !!card.backAudio;
+
+            setBatchProgress({ current: i + 1, total, currentText: card.front.substring(0, 20) + '...' });
+
+            try {
+                let newFrontAudios = [...(card.frontAudios || [])];
+                let newBackAudios = [...(card.backAudios || [])];
+                let newFrontAudio = card.frontAudio;
+                let newBackAudio = card.backAudio;
+
+                // Generate audio for front Japanese text
+                if (frontHasJP && !frontHasAudio) {
+                    const result = await generateJapaneseTTS(card.front);
+                    if ('audio' in result) {
+                        const added = useAppStore.getState().addToAudioLibrary(
+                            `${(result.textRead || card.front).substring(0, 15)}`,
+                            result.audio,
+                            card.notebookId
+                        );
+                        newFrontAudios = [...newFrontAudios, added.data];
+                        newFrontAudio = newFrontAudio || added.data;
+
+                        // Also share this audio to the back if back has no audio
+                        if (!backHasAudio && newBackAudios.length === 0) {
+                            newBackAudios = [...newBackAudios, added.data];
+                            newBackAudio = newBackAudio || added.data;
+                        }
+                    }
+                }
+
+                // Generate audio for back Japanese text (only if back is also Japanese)
+                if (backHasJP && !backHasAudio && newBackAudios.length === 0) {
+                    const result = await generateJapaneseTTS(card.back);
+                    if ('audio' in result) {
+                        const added = useAppStore.getState().addToAudioLibrary(
+                            `${(result.textRead || card.back).substring(0, 15)}`,
+                            result.audio,
+                            card.notebookId
+                        );
+                        newBackAudios = [...newBackAudios, added.data];
+                        newBackAudio = newBackAudio || added.data;
+
+                        // Also share back audio to front if front has no audio
+                        if (!frontHasAudio && newFrontAudios.length === 0) {
+                            newFrontAudios = [...newFrontAudios, added.data];
+                            newFrontAudio = newFrontAudio || added.data;
+                        }
+                    }
+                }
+
+                // If front generated audio but back still has nothing, share it
+                if (newFrontAudios.length > 0 && newBackAudios.length === 0 && !backHasAudio) {
+                    newBackAudios = [...newFrontAudios];
+                    newBackAudio = newFrontAudio;
+                }
+
+                useAppStore.getState().updateFlashcard(card.id, {
+                    frontAudio: newFrontAudio,
+                    backAudio: newBackAudio,
+                    frontAudios: newFrontAudios,
+                    backAudios: newBackAudios,
+                });
+                generated++;
+            } catch (err) {
+                console.error(`Erro ao gerar áudio para card "${card.front}":`, err);
+            }
+
+            // Small delay to not overwhelm the TTS service
+            await new Promise(r => setTimeout(r, 800));
+        }
+
+        setIsBatchGenerating(false);
+        setBatchProgress({ current: 0, total: 0, currentText: '' });
+        alert(`✅ Geração concluída!\n\n${generated} de ${total} flashcards receberam áudio (frente + verso).`);
+    };
+
+    // Count cards that need audio
+    const cardsWithJPNoAudio = flashcards.filter(card => {
+        const frontHasJP = hasJapanese(card.front);
+        const backHasJP = hasJapanese(card.back);
+        const frontHasAudio = (card.frontAudios && card.frontAudios.length > 0) || !!card.frontAudio;
+        const backHasAudio = (card.backAudios && card.backAudios.length > 0) || !!card.backAudio;
+        return (frontHasJP && !frontHasAudio) || (backHasJP && !backHasAudio) || (frontHasJP && !backHasAudio);
+    }).length;
+
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: C.bg, animation: 'fadeIn 0.3s ease' }}>
             {/* Header */}
@@ -1914,10 +2296,114 @@ function AudioLibraryView({ onBack }: { onBack: () => void }) {
                     <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: C.text, margin: 0 }}>Biblioteca de Áudio</h2>
                     <p style={{ margin: 0, fontSize: '0.75rem', color: C.faint, fontWeight: 600 }}>{audioLibrary.length} arquivos salvos</p>
                 </div>
-                <button onClick={handleUpload} style={{ marginLeft: 'auto', padding: '10px 20px', borderRadius: 12, background: C.primary, color: 'white', border: 'none', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 4px 12px rgba(76, 141, 255, 0.2)' }}>
-                    <Plus size={18} /> Adicionar Áudio
-                </button>
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+
+                    <button
+                        onClick={handleBatchGenerate}
+                        disabled={isBatchGenerating || cardsWithJPNoAudio === 0}
+                        style={{
+                            padding: '8px 14px', borderRadius: 10,
+                            background: 'transparent',
+                            color: cardsWithJPNoAudio > 0 ? '#e74c3c' : C.faint,
+                            border: `1.5px solid ${cardsWithJPNoAudio > 0 ? '#e74c3c40' : C.border}`,
+                            fontWeight: 700, fontSize: '0.78rem',
+                            cursor: cardsWithJPNoAudio > 0 ? 'pointer' : 'default',
+                            display: 'flex', alignItems: 'center', gap: 6,
+                            opacity: isBatchGenerating ? 0.6 : 1,
+                            transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={e => { if (cardsWithJPNoAudio > 0) e.currentTarget.style.background = 'rgba(231,76,60,0.08)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+                        title={cardsWithJPNoAudio > 0 ? `${cardsWithJPNoAudio} cards com japonês sem áudio` : 'Todos os cards já têm áudio'}
+                    >
+                        {isBatchGenerating ? (
+                            <><Sparkles size={14} className="animate-spin" /> {batchProgress.current}/{batchProgress.total}</>
+                        ) : (
+                            <><Headphones size={14} /> 🎌 Gerar JP {cardsWithJPNoAudio > 0 && <span style={{ padding: '1px 6px', borderRadius: 6, background: '#e74c3c15', fontSize: '0.7rem', fontWeight: 900 }}>{cardsWithJPNoAudio}</span>}</>
+                        )}
+                    </button>
+
+                    <button
+                        onClick={handleSmartScan}
+                        disabled={isScanning || audioLibrary.length === 0}
+                        style={{
+                            padding: '8px 14px', borderRadius: 10,
+                            background: 'transparent',
+                            color: audioLibrary.length > 0 ? '#8B5CF6' : C.faint,
+                            border: `1.5px solid ${audioLibrary.length > 0 ? '#8B5CF640' : C.border}`,
+                            fontWeight: 700, fontSize: '0.78rem',
+                            cursor: audioLibrary.length > 0 ? 'pointer' : 'default',
+                            display: 'flex', alignItems: 'center', gap: 6,
+                            opacity: isScanning ? 0.6 : 1,
+                            transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={e => { if (audioLibrary.length > 0) e.currentTarget.style.background = 'rgba(139,92,246,0.08)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+                        title="Scanner Inteligente: vincula áudios da biblioteca aos flashcards correspondentes"
+                    >
+                        {isScanning ? (
+                            <><Sparkles size={14} className="animate-spin" /> Escaneando...</>
+                        ) : (
+                            <><Search size={14} /> Scanner <span style={{ padding: '1px 6px', borderRadius: 6, background: '#8B5CF615', fontSize: '0.7rem', fontWeight: 900 }}>{audioLibrary.length}</span></>
+                        )}
+                    </button>
+
+                    <div style={{ width: 1, height: 24, background: C.border, margin: '0 2px' }} />
+
+                    <button
+                        onClick={handleClearLibrary}
+                        style={{
+                            width: 36, height: 36, borderRadius: 10,
+                            background: 'transparent', border: `1.5px solid ${C.border}`,
+                            color: C.faint, cursor: 'pointer',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            transition: 'all 0.2s',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.borderColor = C.danger; e.currentTarget.style.color = C.danger; e.currentTarget.style.background = 'rgba(239,68,68,0.06)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.faint; e.currentTarget.style.background = 'transparent'; }}
+                        title="Limpar TODA a biblioteca (Senha necessária)"
+                    >
+                        <Trash2 size={15} />
+                    </button>
+
+                    <button
+                        onClick={handleUpload}
+                        style={{
+                            padding: '8px 16px', borderRadius: 10,
+                            background: C.primary, color: 'white', border: 'none',
+                            fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
+                            display: 'flex', alignItems: 'center', gap: 6,
+                            boxShadow: '0 2px 8px rgba(76, 141, 255, 0.25)',
+                            transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 4px 16px rgba(76, 141, 255, 0.4)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.boxShadow = '0 2px 8px rgba(76, 141, 255, 0.25)'; }}
+                    >
+                        <Plus size={15} /> Upload
+                    </button>
+                </div>
             </div>
+
+            {/* Batch progress bar */}
+            {isBatchGenerating && (
+                <div style={{ padding: '12px 24px', background: 'rgba(231,76,60,0.08)', borderBottom: `1px solid rgba(231,76,60,0.15)` }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#e74c3c' }}>
+                            🎌 Gerando áudio japonês... ({batchProgress.current}/{batchProgress.total})
+                        </span>
+                        <span style={{ fontSize: '0.75rem', color: C.faint }}>{batchProgress.currentText}</span>
+                    </div>
+                    <div style={{ height: 6, borderRadius: 3, background: 'rgba(231,76,60,0.15)', overflow: 'hidden' }}>
+                        <div style={{
+                            height: '100%',
+                            width: `${batchProgress.total > 0 ? (batchProgress.current / batchProgress.total) * 100 : 0}%`,
+                            background: 'linear-gradient(90deg, #e74c3c, #c0392b)',
+                            borderRadius: 3,
+                            transition: 'width 0.3s ease'
+                        }} />
+                    </div>
+                </div>
+            )}
 
             {/* Content */}
             <div style={{ padding: '24px 32px', flex: 1, overflowY: 'auto' }}>
@@ -1998,219 +2484,669 @@ function AudioLibraryView({ onBack }: { onBack: () => void }) {
 
 // ======================== STATISTICS ========================
 function StatsDashboard({ flashcards, onClose, onStudyErrors }: { flashcards: Flashcard[], onClose: () => void, onStudyErrors: (cards: Flashcard[]) => void }) {
-    const [tab, setTab] = useState<'stats' | 'difficulties'>('stats');
-    const [errorRange, setErrorRange] = useState<3 | 7>(7);
+    const [tab, setTab] = useState<'overview' | 'categories' | 'difficulties' | 'forecast'>('overview');
+    const [errorRange, setErrorRange] = useState<3 | 7 | 14 | 30>(7);
 
     const stats = useMemo(() => {
         const total = flashcards.length;
-        const streak3Plus = flashcards.filter(c => (c.streak || 0) >= 3).length;
-        const streak5Plus = flashcards.filter(c => (c.streak || 0) >= 5).length;
-        const newCards = flashcards.filter(c => !c.lastReviewed).length;
-
-        // Group by category
-        const byCat: Record<string, number> = {};
+        if (total === 0) return null;
+        const now = new Date();
+        const reviewed = flashcards.filter(c => c.lastReviewed);
+        const neverSeen = flashcards.filter(c => !c.lastReviewed);
+        const dueNow = flashcards.filter(c => !c.nextReview || new Date(c.nextReview) <= now);
+        const learning = flashcards.filter(c => (c.streak || 0) >= 1 && (c.streak || 0) < 3);
+        const familiar = flashcards.filter(c => (c.streak || 0) >= 3 && (c.streak || 0) < 5);
+        const mastered = flashcards.filter(c => (c.streak || 0) >= 5 && (c.streak || 0) < 8);
+        const expert = flashcards.filter(c => (c.streak || 0) >= 8);
+        const streakDist: number[] = new Array(11).fill(0);
+        flashcards.forEach(c => { streakDist[Math.min(c.streak || 0, 10)]++; });
+        const maxStreakDist = Math.max(...streakDist, 1);
+        const totalReviews = flashcards.reduce((a, c) => a + (c.reviewCount || 0), 0);
+        const totalErrors = flashcards.reduce((a, c) => a + (c.errorHistory?.length || 0), 0);
+        const accuracy = totalReviews > 0 ? ((totalReviews - totalErrors) / totalReviews) * 100 : 0;
+        const avgStreak = flashcards.reduce((a, c) => a + (c.streak || 0), 0) / total;
+        const avgEase = reviewed.length > 0 ? reviewed.reduce((a, c) => a + (c.easeFactor || 2.5), 0) / reviewed.length : 2.5;
+        const progressScore = (learning.length * 0.15 + familiar.length * 0.4 + mastered.length * 0.75 + expert.length * 1.0) / total * 100;
+        const byCat: Record<string, { total: number, mastered: number, errors: number, reviews: number, avgStreak: number, dueNow: number }> = {};
         flashcards.forEach(c => {
-            const cat = c.category || 'Geral';
-            byCat[cat] = (byCat[cat] || 0) + 1;
+            const cat = c.category || 'Sem categoria';
+            if (!byCat[cat]) byCat[cat] = { total: 0, mastered: 0, errors: 0, reviews: 0, avgStreak: 0, dueNow: 0 };
+            byCat[cat].total++; if ((c.streak || 0) >= 5) byCat[cat].mastered++;
+            byCat[cat].errors += (c.errorHistory?.length || 0); byCat[cat].reviews += (c.reviewCount || 0);
+            byCat[cat].avgStreak += (c.streak || 0);
+            if (!c.nextReview || new Date(c.nextReview) <= now) byCat[cat].dueNow++;
         });
-
-        // Retention (very simplified)
-        const avgStreak = total > 0 ? flashcards.reduce((acc, c) => acc + (c.streak || 0), 0) / total : 0;
-
-        return { total, streak3Plus, streak5Plus, newCards, byCat, avgStreak };
+        Object.values(byCat).forEach(v => { v.avgStreak = v.total > 0 ? v.avgStreak / v.total : 0; });
+        const heatmap: number[] = new Array(30).fill(0);
+        flashcards.forEach(c => {
+            if (c.lastReviewed) { const d = Math.floor((now.getTime() - new Date(c.lastReviewed).getTime()) / 864e5); if (d >= 0 && d < 30) heatmap[d]++; }
+            (c.errorHistory || []).forEach(e => { const d = Math.floor((now.getTime() - new Date(e).getTime()) / 864e5); if (d >= 0 && d < 30) heatmap[d]++; });
+        });
+        const maxHeatmap = Math.max(...heatmap, 1);
+        const forecast: number[] = new Array(7).fill(0);
+        flashcards.forEach(c => {
+            if (c.nextReview) { const d = Math.floor((new Date(c.nextReview).getTime() - now.getTime()) / 864e5); if (d >= 0 && d < 7) forecast[d]++; else if (d < 0) forecast[0]++; }
+            else forecast[0]++;
+        });
+        const maxForecast = Math.max(...forecast, 1);
+        const weakestCat = Object.entries(byCat).filter(([, v]) => v.total >= 3).sort((a, b) => a[1].avgStreak - b[1].avgStreak)[0];
+        const strongestCat = Object.entries(byCat).filter(([, v]) => v.total >= 3).sort((a, b) => b[1].avgStreak - a[1].avgStreak)[0];
+        const studyDays = new Set<string>(); flashcards.forEach(c => { if (c.lastReviewed) studyDays.add(c.lastReviewed.substring(0, 10)); });
+        return {
+            total, reviewed: reviewed.length, neverSeen: neverSeen.length, dueNow: dueNow.length,
+            learning: learning.length, familiar: familiar.length, mastered: mastered.length, expert: expert.length,
+            streakDist, maxStreakDist, accuracy, avgStreak, avgEase, progressScore,
+            byCat, heatmap, maxHeatmap, forecast, maxForecast,
+            weakestCat, strongestCat, totalReviews, totalErrors, studyDays: studyDays.size
+        };
     }, [flashcards]);
 
     const errorCards = useMemo(() => {
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() - errorRange);
-        const cutoffISO = cutoff.toISOString();
-
-        return flashcards
-            .map(card => {
-                const recentErrors = (card.errorHistory || []).filter(d => d >= cutoffISO);
-                return { card, errorCount: recentErrors.length, lastError: recentErrors.length > 0 ? recentErrors[recentErrors.length - 1] : '' };
-            })
-            .filter(c => c.errorCount > 0)
-            .sort((a, b) => b.errorCount - a.errorCount);
+        const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - errorRange);
+        return flashcards.map(card => {
+            const recent = (card.errorHistory || []).filter(d => d >= cutoff.toISOString());
+            return { card, errorCount: recent.length, lastError: recent[recent.length - 1] || '' };
+        }).filter(c => c.errorCount > 0).sort((a, b) => b.errorCount - a.errorCount);
     }, [flashcards, errorRange]);
 
-    const tabBtnStyle = (active: boolean): React.CSSProperties => ({
-        padding: '10px 20px', borderRadius: 10, border: 'none', fontWeight: 800, fontSize: '0.85rem',
-        background: active ? C.primary : 'transparent', color: active ? 'white' : C.muted,
-        cursor: 'pointer', transition: 'all 0.2s', textTransform: 'uppercase', letterSpacing: '0.5px'
-    });
+    if (!stats) return (
+        <div style={{ width: '100%', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+            <div style={{ width: 80, height: 80, borderRadius: '50%', background: C.surface, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChart2 size={32} color={C.faint} /></div>
+            <h3 style={{ color: C.text }}>Nenhum flashcard</h3><p style={{ color: C.faint }}>Crie flashcards para ver estatísticas.</p>
+            <button onClick={onClose} style={{ padding: '10px 24px', borderRadius: 12, background: C.primary, color: 'white', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Voltar</button>
+        </div>
+    );
+
+    const tabBtn = (active: boolean): React.CSSProperties => ({ padding: '10px 16px', borderRadius: 10, border: 'none', fontWeight: 800, fontSize: '0.75rem', background: active ? C.primary : 'transparent', color: active ? 'white' : C.muted, cursor: 'pointer', transition: 'all 0.2s', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: 6 });
+    const panel = (ch: React.ReactNode, s?: React.CSSProperties) => <div style={{ padding: '20px', borderRadius: 20, background: C.surface, border: `1px solid ${C.border}`, ...s }}>{ch}</div>;
+    const mLabel = (t: string) => <div style={{ fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px', color: C.faint, marginBottom: 8 }}>{t}</div>;
+    const dayN = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
     return (
-        <div style={{ width: '100%', flex: 1, display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.4s ease' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, paddingBottom: 24 }}>
-                <button onClick={onClose} style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <ArrowLeft size={20} />
-                </button>
-                <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: C.text, flex: 1 }}>Desempenho & Estatísticas</h2>
+        <div style={{ width: '100%', flex: 1, display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, paddingBottom: 20 }}>
+                <button onClick={onClose} style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ArrowLeft size={20} /></button>
+                <div style={{ flex: 1 }}>
+                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: C.text, margin: 0 }}>Dashboard de Aprendizado</h2>
+                    <p style={{ color: C.faint, fontSize: '0.8rem', margin: 0 }}>{stats.total} cards • {stats.studyDays} dias estudados • {stats.totalReviews} revisões</p>
+                </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 24, background: C.surface, padding: 4, borderRadius: 12, border: `1px solid ${C.border}`, width: 'fit-content' }}>
-                <button onClick={() => setTab('stats')} style={tabBtnStyle(tab === 'stats')}>
-                    <TrendingUp size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} /> Desempenho
-                </button>
-                <button onClick={() => setTab('difficulties')} style={tabBtnStyle(tab === 'difficulties')}>
-                    <AlertTriangle size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} /> Dificuldades
-                    {errorCards.length > 0 && <span style={{ marginLeft: 8, background: '#EF4444', color: 'white', padding: '2px 8px', borderRadius: 20, fontSize: '0.7rem', fontWeight: 900 }}>{errorCards.length}</span>}
+            <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: C.surface, padding: 4, borderRadius: 12, border: `1px solid ${C.border}`, width: 'fit-content' }}>
+                <button onClick={() => setTab('overview')} style={tabBtn(tab === 'overview')}><TrendingUp size={14} /> Visão Geral</button>
+                <button onClick={() => setTab('categories')} style={tabBtn(tab === 'categories')}><Layers size={14} /> Categorias</button>
+                <button onClick={() => setTab('forecast')} style={tabBtn(tab === 'forecast')}><Clock size={14} /> Previsão</button>
+                <button onClick={() => setTab('difficulties')} style={tabBtn(tab === 'difficulties')}>
+                    <AlertTriangle size={14} /> Erros
+                    {errorCards.length > 0 && <span style={{ background: '#EF4444', color: 'white', padding: '1px 7px', borderRadius: 20, fontSize: '0.6rem', fontWeight: 900 }}>{errorCards.length}</span>}
                 </button>
             </div>
 
-            {tab === 'stats' ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 32, flex: 1, overflowY: 'auto', paddingRight: 8 }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-                            <div style={{ padding: '24px', borderRadius: 24, background: C.surface, border: `1px solid ${C.border}`, boxShadow: '0 8px 30px rgba(0,0,0,0.05)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: C.primary, marginBottom: 16 }}>
-                                    <TrendingUp size={20} /> <span style={{ fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Retenção Média</span>
+            <div style={{ flex: 1, overflowY: 'auto', paddingRight: 6, paddingBottom: 40 }}>
+                {tab === 'overview' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                        {/* Key Metrics */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
+                            {[
+                                { label: 'Precisão', value: `${stats.accuracy.toFixed(0)}%`, sub: `${stats.totalReviews - stats.totalErrors}/${stats.totalReviews}`, color: stats.accuracy >= 80 ? '#22C55E' : stats.accuracy >= 60 ? '#F59E0B' : '#EF4444', icon: <Target size={18} /> },
+                                { label: 'Progresso', value: `${stats.progressScore.toFixed(0)}%`, sub: `${stats.mastered + stats.expert} dominados`, color: '#8B5CF6', icon: <TrendingUp size={18} /> },
+                                { label: 'Para Revisar', value: `${stats.dueNow}`, sub: `de ${stats.total} cards`, color: stats.dueNow > 20 ? '#EF4444' : '#F59E0B', icon: <Clock size={18} /> },
+                                { label: 'Streak Médio', value: stats.avgStreak.toFixed(1), sub: `${stats.studyDays} dias`, color: '#3B82F6', icon: <Zap size={18} /> },
+                            ].map((m, i) => (
+                                <div key={i} style={{ padding: '18px', borderRadius: 18, background: C.surface, border: `1px solid ${C.border}`, position: 'relative', overflow: 'hidden' }}>
+                                    <div style={{ position: 'absolute', top: 0, right: 0, width: 60, height: 60, background: `${m.color}08`, borderRadius: '0 0 0 60px' }} />
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: m.color, marginBottom: 10 }}>{m.icon}<span style={{ fontWeight: 700, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{m.label}</span></div>
+                                    <div style={{ fontSize: '2rem', fontWeight: 900, color: C.text, lineHeight: 1 }}>{m.value}</div>
+                                    <p style={{ fontSize: '0.7rem', color: C.faint, marginTop: 6, margin: 0 }}>{m.sub}</p>
                                 </div>
-                                <div style={{ fontSize: '2.5rem', fontWeight: 900, color: C.text }}>{stats.avgStreak.toFixed(1)}</div>
-                                <p style={{ fontSize: '0.8rem', color: C.faint, marginTop: 4 }}>Dias seguidos de acerto por card</p>
-                            </div>
-                            <div style={{ padding: '24px', borderRadius: 24, background: C.surface, border: `1px solid ${C.border}`, boxShadow: '0 8px 30px rgba(0,0,0,0.05)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: '#F59E0B', marginBottom: 16 }}>
-                                    <Star size={20} /> <span style={{ fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Cards Dominados</span>
-                                </div>
-                                <div style={{ fontSize: '2.5rem', fontWeight: 900, color: C.text }}>{stats.streak5Plus}</div>
-                                <p style={{ fontSize: '0.8rem', color: C.faint, marginTop: 4 }}>Cards com mais de 5 acertos seguidos</p>
-                            </div>
+                            ))}
                         </div>
 
-                        <div style={{ padding: '32px', borderRadius: 24, background: C.surface, border: `1px solid ${C.border}` }}>
-                            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: 24 }}>Distribuição por Categoria</h3>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                                {Object.entries(stats.byCat).sort((a, b) => b[1] - a[1]).map(([cat, count]) => (
-                                    <div key={cat} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', fontWeight: 600 }}>
-                                            <span>{cat}</span>
-                                            <span style={{ color: C.faint }}>{count} cards</span>
+                        {/* Mastery Funnel + Streak Dist */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                            {panel(<>
+                                {mLabel('Funil de Aprendizado')}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                    {[
+                                        { label: 'Novos', icon: <Plus size={12} />, count: stats.neverSeen, color: '#6B7280' },
+                                        { label: 'Aprendendo', icon: <BookOpen size={12} />, count: stats.learning, color: '#3B82F6' },
+                                        { label: 'Familiar', icon: <Brain size={12} />, count: stats.familiar, color: '#F59E0B' },
+                                        { label: 'Dominado', icon: <Star size={12} />, count: stats.mastered, color: '#22C55E' },
+                                        { label: 'Expert', icon: <Award size={12} />, count: stats.expert, color: '#8B5CF6' },
+                                    ].map((t, i) => (
+                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: 100, flexShrink: 0 }}>
+                                                <div style={{ width: 22, height: 22, borderRadius: 6, background: `${t.color}18`, color: t.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{t.icon}</div>
+                                                <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>{t.label}</span>
+                                            </div>
+                                            <div style={{ flex: 1, height: 22, background: C.bg, borderRadius: 6, overflow: 'hidden', position: 'relative' }}>
+                                                <div style={{ height: '100%', background: t.color, width: `${(t.count / stats.total) * 100}%`, borderRadius: 6, transition: 'width 0.5s', minWidth: t.count > 0 ? 4 : 0 }} />
+                                                {t.count > 0 && <span style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: '0.62rem', fontWeight: 800, color: C.text }}>{t.count}</span>}
+                                            </div>
+                                            <div style={{ width: 44, fontSize: '0.62rem', color: C.faint, textAlign: 'right' }}>{((t.count / stats.total) * 100).toFixed(0)}%</div>
                                         </div>
-                                        <div style={{ height: 8, background: 'var(--bg)', borderRadius: 4, overflow: 'hidden' }}>
-                                            <div style={{ height: '100%', background: C.primary, width: `${(count / stats.total) * 100}%`, borderRadius: 4 }} />
+                                    ))}
+                                </div>
+                            </>)}
+                            {panel(<>
+                                {mLabel('Distribuição de Streak')}
+                                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120, paddingTop: 8 }}>
+                                    {stats.streakDist.map((count, i) => {
+                                        const h = (count / stats.maxStreakDist) * 100;
+                                        const col = i === 0 ? '#6B7280' : i < 3 ? '#3B82F6' : i < 5 ? '#F59E0B' : i < 8 ? '#22C55E' : '#8B5CF6';
+                                        return (<div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                                            <span style={{ fontSize: '0.58rem', fontWeight: 700, color: C.faint }}>{count > 0 ? count : ''}</span>
+                                            <div style={{ width: '100%', height: `${Math.max(h, 2)}%`, background: col, borderRadius: 4, transition: 'height 0.5s', minHeight: 2 }} />
+                                            <span style={{ fontSize: '0.58rem', color: C.faint, fontWeight: 600 }}>{i === 10 ? '10+' : i}</span>
+                                        </div>);
+                                    })}
+                                </div>
+                            </>)}
+                        </div>
+
+                        {/* Heatmap + Insights */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16 }}>
+                            {panel(<>
+                                {mLabel('Atividade — 30 Dias')}
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(30, 1fr)', gap: 3 }}>
+                                    {[...stats.heatmap].reverse().map((count, i) => {
+                                        const dayIdx = 29 - i; const d = new Date(); d.setDate(d.getDate() - dayIdx);
+                                        return (<div key={i} title={`${d.toLocaleDateString('pt-BR')}: ${count}`}
+                                            style={{ aspectRatio: '1', borderRadius: 4, background: count > 0 ? `rgba(59,130,246,${Math.max(0.15, count / stats.maxHeatmap)})` : C.bg, border: `1px solid ${count > 0 ? 'transparent' : C.border}` }} />);
+                                    })}
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: '0.58rem', color: C.faint }}>
+                                    <span>30 dias atrás</span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><span>Menos</span>{[0, 0.2, 0.5, 0.8, 1].map((op, i) => <div key={i} style={{ width: 10, height: 10, borderRadius: 2, background: op > 0 ? `rgba(59,130,246,${op})` : C.bg, border: `1px solid ${op > 0 ? 'transparent' : C.border}` }} />)}<span>Mais</span></div>
+                                    <span>Hoje</span>
+                                </div>
+                            </>)}
+                            {panel(
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                    {mLabel('Insights')}
+                                    {[
+                                        { icon: <AlertTriangle size={16} />, bg: 'rgba(239,68,68,0.1)', col: '#EF4444', title: 'Foco Sugerido', desc: stats.weakestCat ? `${stats.weakestCat[0]} (streak ${stats.weakestCat[1].avgStreak.toFixed(1)})` : 'Equilibrado!' },
+                                        { icon: <Star size={16} />, bg: 'rgba(34,197,94,0.1)', col: '#22C55E', title: 'Melhor Categoria', desc: stats.strongestCat ? `${stats.strongestCat[0]} (streak ${stats.strongestCat[1].avgStreak.toFixed(1)})` : '—' },
+                                        { icon: <Brain size={16} />, bg: 'rgba(59,130,246,0.1)', col: '#3B82F6', title: 'Facilidade Média', desc: `${stats.avgEase.toFixed(2)} (padrão: 2.50)` },
+                                        { icon: <Zap size={16} />, bg: 'rgba(245,158,11,0.1)', col: '#F59E0B', title: 'Taxa de Erro', desc: `${stats.totalReviews > 0 ? ((stats.totalErrors / stats.totalReviews) * 100).toFixed(1) : 0}% (${stats.totalErrors} erros)` },
+                                    ].map((ins, i) => (
+                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                            <div style={{ width: 34, height: 34, borderRadius: 10, background: ins.bg, color: ins.col, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{ins.icon}</div>
+                                            <div><div style={{ fontWeight: 700, fontSize: '0.8rem' }}>{ins.title}</div><p style={{ fontSize: '0.7rem', color: C.faint, margin: 0 }}>{ins.desc}</p></div>
                                         </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {tab === 'categories' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                        {Object.entries(stats.byCat).sort((a, b) => b[1].total - a[1].total).map(([cat, data]) => {
+                            const acc = data.reviews > 0 ? ((data.reviews - data.errors) / data.reviews) * 100 : 0;
+                            const mp = data.total > 0 ? (data.mastered / data.total) * 100 : 0;
+                            return (<div key={cat} style={{ padding: '20px', borderRadius: 18, background: C.surface, border: `1px solid ${C.border}` }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Hash size={16} color={C.primary} /><span style={{ fontWeight: 800 }}>{cat}</span><span style={{ fontSize: '0.7rem', color: C.faint }}>{data.total} cards</span></div>
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        {data.dueNow > 0 && <span style={{ fontSize: '0.65rem', padding: '3px 8px', borderRadius: 6, background: 'rgba(245,158,11,0.1)', color: '#F59E0B', fontWeight: 700 }}>{data.dueNow} revisar</span>}
+                                        <span style={{ fontSize: '0.65rem', padding: '3px 8px', borderRadius: 6, background: acc >= 80 ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)', color: acc >= 80 ? '#22C55E' : '#EF4444', fontWeight: 700 }}>{acc.toFixed(0)}%</span>
+                                    </div>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 12 }}>
+                                    {[{ l: 'Revisões', v: data.reviews, c: '#3B82F6' }, { l: 'Erros', v: data.errors, c: '#EF4444' }, { l: 'Dominados', v: data.mastered, c: '#22C55E' }, { l: 'Streak', v: data.avgStreak.toFixed(1), c: '#8B5CF6' }].map((m, i) => (
+                                        <div key={i} style={{ textAlign: 'center', padding: '10px 6px', borderRadius: 10, background: C.bg }}>
+                                            <div style={{ fontSize: '1.1rem', fontWeight: 900, color: m.c }}>{m.v}</div>
+                                            <div style={{ fontSize: '0.58rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase' }}>{m.l}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div style={{ height: 6, background: C.bg, borderRadius: 3, overflow: 'hidden' }}>
+                                    <div style={{ height: '100%', background: 'linear-gradient(90deg, #3B82F6, #22C55E)', width: `${mp}%`, borderRadius: 3, transition: 'width 0.5s' }} />
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: '0.58rem', color: C.faint }}><span>{mp.toFixed(0)}% dominados</span><span>{data.mastered}/{data.total}</span></div>
+                            </div>);
+                        })}
+                    </div>
+                )}
+
+                {tab === 'forecast' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                        {panel(<>
+                            {mLabel('Previsão de Revisão — 7 Dias')}
+                            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 180, paddingTop: 8 }}>
+                                {stats.forecast.map((count, i) => {
+                                    const h = (count / stats.maxForecast) * 100;
+                                    const d = new Date(); d.setDate(d.getDate() + i);
+                                    return (<div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                                        <span style={{ fontSize: '0.75rem', fontWeight: 800, color: C.text }}>{count}</span>
+                                        <div style={{ width: '100%', height: `${Math.max(h, 3)}%`, background: i === 0 ? '#EF4444' : '#3B82F6', borderRadius: 8, transition: 'height 0.5s', minHeight: 4, opacity: 0.8 }} />
+                                        <span style={{ fontSize: '0.65rem', color: C.faint, fontWeight: 700 }}>{i === 0 ? 'Hoje' : dayN[d.getDay()]}</span>
+                                    </div>);
+                                })}
+                            </div>
+                            <div style={{ marginTop: 16, padding: '14px', borderRadius: 12, background: C.bg, display: 'flex', alignItems: 'center', gap: 12 }}>
+                                <Clock size={18} color={C.primary} />
+                                <div><div style={{ fontWeight: 700, fontSize: '0.85rem' }}>{stats.forecast[0]} cards para hoje</div>
+                                    <span style={{ fontSize: '0.72rem', color: C.faint }}>Total 7 dias: {stats.forecast.reduce((a, b) => a + b, 0)} revisões</span></div>
+                            </div>
+                        </>)}
+                        {panel(<>
+                            {mLabel('Status de Revisão')}
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                                {[{ l: 'Pendentes', v: stats.dueNow, c: '#EF4444', ic: <AlertTriangle size={20} /> }, { l: 'Nunca Vistos', v: stats.neverSeen, c: '#6B7280', ic: <BookOpen size={20} /> }, { l: 'Em Dia', v: stats.total - stats.dueNow, c: '#22C55E', ic: <Check size={20} /> }].map((s, i) => (
+                                    <div key={i} style={{ padding: '20px', borderRadius: 14, background: C.bg, textAlign: 'center' }}>
+                                        <div style={{ width: 44, height: 44, borderRadius: 12, background: `${s.c}15`, color: s.c, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px' }}>{s.ic}</div>
+                                        <div style={{ fontSize: '1.6rem', fontWeight: 900, color: C.text }}>{s.v}</div>
+                                        <div style={{ fontSize: '0.62rem', fontWeight: 700, color: C.faint, textTransform: 'uppercase', marginTop: 4 }}>{s.l}</div>
                                     </div>
                                 ))}
                             </div>
-                        </div>
+                        </>)}
                     </div>
+                )}
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-                        <div style={{ padding: '32px', borderRadius: 24, background: C.primary, color: 'white', display: 'flex', flexDirection: 'column', gap: 20 }}>
-                            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>Visão Geral</h3>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: 12 }}>
-                                    <span>Novos (Nunca vistos)</span>
-                                    <span style={{ fontWeight: 800 }}>{stats.newCards}</span>
+                {tab === 'difficulties' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                <div style={{ display: 'flex', background: C.surface, borderRadius: 10, padding: 4, border: `1px solid ${C.border}` }}>
+                                    {([3, 7, 14, 30] as const).map(r => <button key={r} onClick={() => setErrorRange(r)} style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: errorRange === r ? 'rgba(239,68,68,0.15)' : 'transparent', color: errorRange === r ? '#EF4444' : C.muted, fontSize: '0.75rem', fontWeight: 800, cursor: 'pointer' }}>{r}d</button>)}
                                 </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: 12 }}>
-                                    <span>Em aprendizado</span>
-                                    <span style={{ fontWeight: 800 }}>{stats.total - stats.newCards - stats.streak5Plus}</span>
-                                </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 4 }}>
-                                    <span>Masterizados</span>
-                                    <span style={{ fontWeight: 800 }}>{stats.streak5Plus}</span>
-                                </div>
+                                <span style={{ fontSize: '0.8rem', color: C.faint }}>{errorCards.length} card{errorCards.length !== 1 ? 's' : ''}</span>
                             </div>
-                            <div style={{ marginTop: 20, textAlign: 'center' }}>
-                                <div style={{ fontSize: '3rem', fontWeight: 900 }}>{Math.round((stats.streak5Plus / stats.total) * 100) || 0}%</div>
-                                <p style={{ fontSize: '0.8rem', opacity: 0.8, textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 700 }}>Progresso de Estudo</p>
-                            </div>
+                            {errorCards.length > 0 && <button onClick={() => onStudyErrors(errorCards.map(e => e.card))} style={{ padding: '10px 20px', borderRadius: 12, background: '#EF4444', color: 'white', border: 'none', fontSize: '0.82rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 6px 20px rgba(239,68,68,0.3)' }}><Brain size={16} /> Praticar ({errorCards.length})</button>}
                         </div>
-
-                        <div style={{ padding: '24px', borderRadius: 24, background: C.surface, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', gap: 16 }}>
-                            <div style={{ width: 48, height: 48, borderRadius: 12, background: 'rgba(52,211,153,0.1)', color: '#34D399', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <Check size={24} />
-                            </div>
-                            <div>
-                                <div style={{ fontWeight: 800, fontSize: '1.1rem' }}>Foco Sugerido</div>
-                                <p style={{ fontSize: '0.8rem', color: C.faint, margin: 0 }}>Você está indo bem em <strong>{Object.keys(stats.byCat)[0] || 'Geral'}</strong>!</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            ) : (
-                /* ─── DIFICULDADES TAB ─── */
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <div style={{ display: 'flex', background: C.surface, borderRadius: 10, padding: 4, border: `1px solid ${C.border}` }}>
-                                <button onClick={() => setErrorRange(3)} style={{ padding: '6px 14px', borderRadius: 8, border: 'none', background: errorRange === 3 ? 'rgba(239,68,68,0.15)' : 'transparent', color: errorRange === 3 ? '#EF4444' : C.muted, fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}>3 dias</button>
-                                <button onClick={() => setErrorRange(7)} style={{ padding: '6px 14px', borderRadius: 8, border: 'none', background: errorRange === 7 ? 'rgba(239,68,68,0.15)' : 'transparent', color: errorRange === 7 ? '#EF4444' : C.muted, fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}>7 dias</button>
-                            </div>
-                            <span style={{ fontSize: '0.85rem', color: C.faint }}>{errorCards.length} card{errorCards.length !== 1 ? 's' : ''} com erros</span>
-                        </div>
-                        {errorCards.length > 0 && (
-                            <button
-                                onClick={() => onStudyErrors(errorCards.map(e => e.card))}
-                                style={{
-                                    padding: '12px 24px', borderRadius: 14, background: '#EF4444', color: 'white', border: 'none',
-                                    fontSize: '0.9rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10,
-                                    boxShadow: '0 8px 24px rgba(239,68,68,0.3)', transition: 'all 0.2s'
-                                }}
-                            >
-                                <Brain size={18} /> Praticar só os erros ({errorCards.length})
-                            </button>
-                        )}
-                    </div>
-
-                    <div style={{ flex: 1, overflowY: 'auto', paddingRight: 6 }}>
                         {errorCards.length > 0 ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 {errorCards.map(({ card, errorCount, lastError }) => {
-                                    const lastErrorDate = lastError ? new Date(lastError) : null;
-                                    const timeSince = lastErrorDate ? (() => {
-                                        const diff = Date.now() - lastErrorDate.getTime();
-                                        const hours = Math.floor(diff / (1000 * 60 * 60));
-                                        if (hours < 1) return 'Agora há pouco';
-                                        if (hours < 24) return `${hours}h atrás`;
-                                        return `${Math.floor(hours / 24)}d atrás`;
-                                    })() : '';
-
-                                    return (
-                                        <div key={card.id} style={{
-                                            padding: '20px 24px', borderRadius: 16, background: C.surface,
-                                            border: `1px solid ${errorCount >= 3 ? 'rgba(239,68,68,0.3)' : C.border}`,
-                                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                                            transition: 'all 0.2s'
-                                        }}>
-                                            <div style={{ flex: 1 }}>
-                                                <div style={{ fontWeight: 600, fontSize: '1.05rem', color: C.text }}>{card.front.replace(/\{\{(.+?)\}\}/g, '$1')}</div>
-                                                <div style={{ fontSize: '0.85rem', color: C.muted, marginTop: 4 }}>{card.back}</div>
-                                            </div>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 16 }}>
-                                                {card.category && <span style={{ fontSize: '0.7rem', color: C.primary, background: C.primaryDim, padding: '3px 8px', borderRadius: 6, fontWeight: 700 }}>{card.category}</span>}
-                                                <div style={{
-                                                    display: 'flex', alignItems: 'center', gap: 6,
-                                                    padding: '6px 12px', borderRadius: 10,
-                                                    background: errorCount >= 3 ? 'rgba(239,68,68,0.12)' : 'rgba(245,158,11,0.12)',
-                                                    color: errorCount >= 3 ? '#EF4444' : '#F59E0B',
-                                                }}>
-                                                    <X size={14} />
-                                                    <span style={{ fontWeight: 900, fontSize: '0.85rem' }}>{errorCount} erro{errorCount !== 1 ? 's' : ''}</span>
-                                                </div>
-                                                <span style={{ fontSize: '0.7rem', color: C.faint, minWidth: 60, textAlign: 'right' }}>{timeSince}</span>
-                                            </div>
+                                    const t = lastError ? (() => { const h = Math.floor((Date.now() - new Date(lastError).getTime()) / 36e5); return h < 1 ? 'Agora' : h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`; })() : '';
+                                    const sev = errorCount >= 5 ? '#EF4444' : errorCount >= 3 ? '#F59E0B' : '#6B7280';
+                                    return (<div key={card.id} style={{ padding: '14px 18px', borderRadius: 14, background: C.surface, border: `1px solid ${errorCount >= 3 ? 'rgba(239,68,68,0.2)' : C.border}`, display: 'flex', alignItems: 'center', gap: 12 }}>
+                                        <div style={{ width: 8, height: 36, borderRadius: 4, background: sev, flexShrink: 0 }} />
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.front}</div>
+                                            <div style={{ fontSize: '0.73rem', color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.back}</div>
                                         </div>
-                                    );
+                                        {card.category && <span style={{ fontSize: '0.58rem', color: C.primary, background: C.primaryDim, padding: '2px 6px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>{card.category}</span>}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 8, background: `${sev}15`, color: sev, fontWeight: 900, fontSize: '0.75rem', flexShrink: 0 }}><X size={12} /> {errorCount}</div>
+                                        <span style={{ fontSize: '0.62rem', color: C.faint, minWidth: 28, textAlign: 'right', flexShrink: 0 }}>{t}</span>
+                                    </div>);
                                 })}
                             </div>
                         ) : (
-                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: C.faint, paddingTop: 80 }}>
-                                <div style={{ width: 100, height: 100, borderRadius: '50%', background: 'rgba(52,211,153,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24 }}>
-                                    <Check size={48} color="#34D399" />
-                                </div>
-                                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: C.text, marginBottom: 8 }}>Nenhum erro recente! 🎉</h3>
-                                <p style={{ textAlign: 'center', maxWidth: 300, lineHeight: 1.6 }}>
-                                    Nenhum card com erros nos últimos {errorRange} dias. Continue assim!
-                                </p>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: C.faint, paddingTop: 60 }}>
+                                <div style={{ width: 80, height: 80, borderRadius: '50%', background: 'rgba(52,211,153,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}><Check size={36} color="#34D399" /></div>
+                                <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: C.text, marginBottom: 6 }}>Nenhum erro recente! 🎉</h3>
+                                <p style={{ textAlign: 'center', maxWidth: 280, fontSize: '0.82rem' }}>Zero erros nos últimos {errorRange} dias.</p>
                             </div>
                         )}
                     </div>
+                )}
+            </div>
+        </div>
+    );
+}
+// ======================== DEVELOPER TOOLS ========================
+function DevToolsView({ flashcards, notebookId, onClose }: { flashcards: Flashcard[], notebookId: string, onClose: () => void }) {
+    const { updateFlashcard, bulkDeleteFlashcards, resetFlashcardsProgress } = useAppStore();
+    const [jsonView, setJsonView] = useState(false);
+    const [bulkLevel, setBulkLevel] = useState<number>(1);
+    const [bulkPhase, setBulkPhase] = useState<number>(1);
+    const [cardSearch, setCardSearch] = useState('');
+    const [integrityLogs, setLogs] = useState<string[]>([]);
+    const [viewingCardId, setViewingCardId] = useState<string | null>(null);
+
+    const nbCards = flashcards.filter(c => c.notebookId === notebookId);
+    const searchedCards = nbCards.filter(c =>
+        c.front.toLowerCase().includes(cardSearch.toLowerCase()) ||
+        c.back.toLowerCase().includes(cardSearch.toLowerCase()) ||
+        c.id.includes(cardSearch)
+    );
+
+    const addLog = (msg: string) => setLogs(prev => [msg, ...prev].slice(0, 50));
+
+    const handleApplyLevels = () => {
+        if (!confirm(`Deseja aplicar Nível ${bulkLevel} e Fase ${bulkPhase} para os ${nbCards.length} cards deste caderno?`)) return;
+        nbCards.forEach(c => updateFlashcard(c.id, { level: bulkLevel, phase: bulkPhase }));
+        alert('Níveis aplicados!');
+    };
+
+    const handleRemoveFromMap = () => {
+        if (!confirm(`Deseja remover todos os cards do mapa? (Nível 0)`)) return;
+        nbCards.forEach(c => updateFlashcard(c.id, { level: 0, phase: 1 }));
+        alert('Cards removidos!');
+    };
+
+    const handleLevelUpAll = () => {
+        if (!confirm('Subir +1 nível em todos?')) return;
+        nbCards.forEach(c => updateFlashcard(c.id, { level: (c.level || 0) + 1 }));
+    };
+
+    const handleLevelDownAll = () => {
+        if (!confirm('Descer -1 nível em todos?')) return;
+        nbCards.forEach(c => updateFlashcard(c.id, { level: Math.max(0, (c.level || 0) - 1) }));
+    };
+
+    const handleMasterAll = () => {
+        if (!confirm('Marcar todos como MASTER (Streak 5)?')) return;
+        nbCards.forEach(c => updateFlashcard(c.id, {
+            streak: 5, reviewCount: 10, easeFactor: 2.5, interval: 21,
+            nextReview: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString()
+        }));
+    };
+
+    const handleRandomizeProgress = () => {
+        if (!confirm('Randomizar streaks/reviews para testes de UI?')) return;
+        nbCards.forEach(c => updateFlashcard(c.id, {
+            streak: Math.floor(Math.random() * 6),
+            reviewCount: Math.floor(Math.random() * 20)
+        }));
+    };
+
+    const handleResetAll = () => {
+        if (!confirm('Nuclear: Resetar TODO progresso?')) return;
+        resetFlashcardsProgress(nbCards.map(c => c.id));
+    };
+
+    const handleSetDueToday = () => {
+        if (!confirm('Forçar revisões para HOJE?')) return;
+        const now = new Date().toISOString();
+        nbCards.forEach(c => updateFlashcard(c.id, { nextReview: now }));
+    };
+
+    const handleDelayTomorrow = () => {
+        if (!confirm('Adiar revisões para amanhã?')) return;
+        const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        nbCards.forEach(c => updateFlashcard(c.id, { nextReview: tomorrow }));
+    };
+
+    const handleSetMaxDifficulty = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { difficulty: 5 }));
+    };
+
+    const handleSetMinDifficulty = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { difficulty: 1 }));
+    };
+
+    const handleDoubleIntervals = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { interval: (c.interval || 1) * 2 }));
+    };
+
+    const handleZeroStreak = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { streak: 0 }));
+    };
+
+    const handleInjectFakeErrors = () => {
+        const fakeDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+        nbCards.forEach(c => {
+            const hist = c.errorHistory || [];
+            updateFlashcard(c.id, { errorHistory: [...hist, fakeDate, fakeDate] });
+        });
+    };
+
+    const handleSwapFrontBack = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { front: c.back, back: c.front }));
+    };
+
+    const handleClearCategories = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { category: undefined }));
+    };
+
+    const handleClearTags = () => {
+        nbCards.forEach(c => updateFlashcard(c.id, { tags: [] }));
+    };
+
+    const handleClearMedia = () => {
+        if (!confirm('Apagar todas as mídias (Imagens/Áudios)?')) return;
+
+        const { audioLibrary, bulkRemoveFromAudioLibrary, bulkUpdateFlashcards } = useAppStore.getState();
+        const notebookAudios = audioLibrary.filter(i => i.notebookId === notebookId);
+
+        // 1. Clear references and images in cards (Bulk)
+        bulkUpdateFlashcards(nbCards.map(c => c.id), {
+            frontImage: undefined, backImage: undefined,
+            frontAudio: undefined, backAudio: undefined,
+            frontAudios: [], backAudios: []
+        });
+
+        // 2. Remove actual data from library
+        if (notebookAudios.length > 0) {
+            bulkRemoveFromAudioLibrary(notebookAudios.map(i => i.id));
+        }
+
+        addLog(`Mídia limpa: ${nbCards.length} cards limpos e ${notebookAudios.length} áudios removidos da biblioteca.`);
+    };
+
+    const handlePurgeUnusedAudios = () => {
+        const { audioLibrary, bulkRemoveFromAudioLibrary } = useAppStore.getState();
+        // Check ALL audios in the library, not just for this notebook,
+        // but only if they are not used in ANY flashcard (not just nbCards).
+        const allFlashcards = useAppStore.getState().flashcards;
+        let purgedIds: string[] = [];
+
+        audioLibrary.forEach(item => {
+            const isUsed = allFlashcards.some(c =>
+                c.frontAudio === item.data ||
+                c.backAudio === item.data ||
+                (c.frontAudios || []).includes(item.data) ||
+                (c.backAudios || []).includes(item.data)
+            );
+            if (!isUsed) {
+                purgedIds.push(item.id);
+            }
+        });
+
+        if (purgedIds.length > 0) {
+            bulkRemoveFromAudioLibrary(purgedIds);
+        }
+        addLog(`Faxina concluída: ${purgedIds.length} áudios não utilizados foram removidos de toda a biblioteca.`);
+    };
+
+    const handleDeleteAll = () => {
+        if (prompt('Digite "DELETAR" para apagar tudo:') === 'DELETAR') {
+            bulkDeleteFlashcards(nbCards.map(c => c.id));
+            onClose();
+        }
+    };
+
+    const handleIntegrityCheck = () => {
+        addLog(`Iniciando verificação de integridade para ${nbCards.length} cards...`);
+        let errors = 0;
+        nbCards.forEach(c => {
+            if (!c.front || !c.back) { addLog(`ERR: Card ${c.id.slice(0, 4)} sem conteúdo.`); errors++; }
+            if (isNaN(new Date(c.nextReview).getTime())) { addLog(`ERR: Data inválida no Card ${c.id.slice(0, 4)}.`); errors++; }
+            const size = JSON.stringify(c).length;
+            if (size > 500000) addLog(`WARN: Card ${c.id.slice(0, 4)} muito pesado (~${Math.round(size / 1024)}KB).`);
+        });
+        addLog(errors === 0 ? "Integridade OK!" : `Fim da checagem. ${errors} erros encontrados.`);
+    };
+
+    const handleExportNotebook = () => {
+        const data = JSON.stringify(nbCards);
+        navigator.clipboard.writeText(data);
+        alert('JSON copiado para o clipboard!');
+    };
+
+    const handleImportNotebook = () => {
+        const input = prompt('Cole aqui o JSON para importar (Merge no caderno atual):');
+        if (!input) return;
+        try {
+            const imported: Flashcard[] = JSON.parse(input);
+            const cardsToCreate = imported.map(c => ({
+                ...c,
+                notebookId,
+                id: generateId()
+            }));
+            useAppStore.getState().createMultipleFlashcards(cardsToCreate);
+            alert(`${imported.length} cards importados com sucesso!`);
+        } catch (e) {
+            alert('Falha no Import: JSON inválido.');
+        }
+    };
+
+    const handleChangeNotebookId = () => {
+        const newId = prompt('Digite o novo Notebook ID para migrar estes cards (Cuidado!):', notebookId);
+        if (newId && newId !== notebookId) {
+            nbCards.forEach(c => updateFlashcard(c.id, { notebookId: newId }));
+            alert('Migração completa. Os cards sumirão desta visão já que o ID mudou.');
+            onClose();
+        }
+    };
+
+    const handleRepairBrokenDates = () => {
+        const now = new Date().toISOString();
+        let fixed = 0;
+        nbCards.forEach(c => {
+            if (isNaN(new Date(c.nextReview).getTime())) {
+                updateFlashcard(c.id, { nextReview: now });
+                fixed++;
+            }
+        });
+        alert(`${fixed} datas reparadas.`);
+    };
+
+    const btnStyle = (bg: string, color: string, border: string) => ({
+        padding: '10px 12px',
+        borderRadius: 12,
+        background: bg,
+        color: color,
+        border: border,
+        fontWeight: 700,
+        fontSize: '0.8rem',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center' as const
+    });
+
+    const descStyle = { fontSize: '0.7rem', color: C.faint, marginTop: 4, lineHeight: '1.2' };
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24, paddingBottom: 60 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <div style={{ width: 40, height: 40, borderRadius: 12, background: '#EF444415', color: '#EF4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Zap size={20} />
+                    </div>
+                    <div>
+                        <h2 style={{ fontSize: '1.25rem', fontWeight: 900, color: C.text, margin: 0 }}>Modo Desenvolvedor</h2>
+                        <p style={{ fontSize: '0.8rem', color: C.faint, margin: 0 }}>Canivete Suíço de Diagnóstico e Manipulação</p>
+                    </div>
                 </div>
-            )}
+                <button onClick={onClose} style={{ padding: '8px 16px', borderRadius: 10, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', fontWeight: 700 }}>Sair</button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+                {/* 1. MAPA & NÍVEIS */}
+                <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: C.primary, margin: 0 }}>Mapa & Níveis</h3>
+                    <p style={descStyle}>Controla a posição física dos cards no mapa de estudo.</p>
+                    <div style={{ display: 'flex', gap: 10, paddingBottom: 6 }}>
+                        <div style={{ flex: 1 }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, display: 'block', marginBottom: 4 }}>NÍVEL</label>
+                            <input type="number" min="0" value={bulkLevel} onChange={e => setBulkLevel(Number(e.target.value))} style={INPUT_BASE} />
+                        </div>
+                        <div style={{ flex: 1 }}>
+                            <label style={{ fontSize: '0.75rem', fontWeight: 700, color: C.faint, display: 'block', marginBottom: 4 }}>FASE</label>
+                            <input type="number" min="1" value={bulkPhase} onChange={e => setBulkPhase(Number(e.target.value))} style={INPUT_BASE} />
+                        </div>
+                    </div>
+                    <button onClick={handleApplyLevels} style={btnStyle(C.primary, 'white', 'none')}>Forçar Posição</button>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <button onClick={handleLevelUpAll} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Level +1</button>
+                        <button onClick={handleLevelDownAll} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Level -1</button>
+                    </div>
+                    <button onClick={handleRemoveFromMap} style={btnStyle('transparent', C.faint, `1px dashed ${C.border}`)}>Remover do Mapa completo</button>
+                </div>
+
+                {/* 2. TEMPO & AGENDAMENTO */}
+                <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#3B82F6', margin: 0 }}>Tempo & Agendamento</h3>
+                    <p style={descStyle}>Simula a passagem do tempo e estados de pendência.</p>
+                    <button onClick={handleSetDueToday} style={btnStyle('#3B82F615', '#3B82F6', '1px solid #3B82F630')}>Pendentes p/ Agora</button>
+                    <button onClick={handleDelayTomorrow} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Adiar p/ Amanhã</button>
+                    <button onClick={handleDoubleIntervals} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Dobrar Intervalos de SRS</button>
+                </div>
+
+                {/* 3. SIMULAÇÕES DE PROGRESSO */}
+                <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#10B981', margin: 0 }}>Simular Algoritmo</h3>
+                    <p style={descStyle}>Força estados de memória para testar lógica de progressão.</p>
+                    <button onClick={handleMasterAll} style={btnStyle('#10B98115', '#10B981', '1px solid #10B98130')}>Set: Master (Streak 5)</button>
+                    <button onClick={handleRandomizeProgress} style={btnStyle('#F59E0B15', '#F59E0B', '1px solid #F59E0B30')}>Randomizar Sucesso/Erro</button>
+                    <button onClick={handleInjectFakeErrors} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Injetar Histórico de Erros</button>
+                    <button onClick={handleZeroStreak} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Reset Streak (Esquecimento)</button>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <button onClick={handleSetMaxDifficulty} style={btnStyle('transparent', '#EF4444', `1px solid ${C.border}`)}>Diff = 5</button>
+                        <button onClick={handleSetMinDifficulty} style={btnStyle('transparent', '#10B981', `1px solid ${C.border}`)}>Diff = 1</button>
+                    </div>
+                </div>
+
+                {/* 4. METADADOS & INTEGRIDADE */}
+                <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#8B5CF6', margin: 0 }}>Bugs & Integridade</h3>
+                    <p style={descStyle}>Verifica se existem dados corrompidos ou órfãos.</p>
+                    <button onClick={handleIntegrityCheck} style={btnStyle('#8B5CF615', '#8B5CF6', '1px solid #8B5CF630')}>Rodar Scan de Integridade</button>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <button onClick={handleRepairBrokenDates} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Reparar Datas</button>
+                        <button onClick={handlePurgeUnusedAudios} style={btnStyle('transparent', '#8B5CF6', `1px solid #8B5CF6`)}>Limpar Biblioteca</button>
+                    </div>
+                    <div style={{ maxHeight: 100, overflow: 'auto', background: C.bg, borderRadius: 10, padding: 8, border: `1px solid ${C.border}` }}>
+                        {integrityLogs.length === 0 ? <span style={descStyle}>Nenhum log...</span> : integrityLogs.map((l, i) => <div key={i} style={{ fontSize: '0.65rem', borderBottom: `1px solid ${C.border}`, padding: '2px 0' }}>{l}</div>)}
+                    </div>
+                    <button onClick={handleSwapFrontBack} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Inverter Frente ↔ Verso</button>
+                </div>
+
+                {/* 5. GESTÃO AVANÇADA */}
+                <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#F59E0B', margin: 0 }}>Gestão & Portabilidade</h3>
+                    <p style={descStyle}>Migração de dados e exportação de backups.</p>
+                    <button onClick={handleExportNotebook} style={btnStyle('#F59E0B15', '#F59E0B', '1px solid #F59E0B30')}>Exportar Caderno (Clipboard)</button>
+                    <button onClick={handleImportNotebook} style={btnStyle('transparent', C.text, `1px solid ${C.border}`)}>Importar / Merge JSON</button>
+                    <button onClick={handleChangeNotebookId} style={btnStyle('transparent', '#F59E0B', `1px dashed #F59E0B`)}>Mudar Notebook ID (Migrar)</button>
+                    <div style={{ height: 1, background: C.border }} />
+                    <p style={descStyle}>Limpeza profunda e deleção.</p>
+                    <button onClick={handleClearMedia} style={btnStyle('transparent', '#EF4444', `1px dashed #EF4444`)}>Purgar Mídias (Base64)</button>
+                    <button onClick={handleDeleteAll} style={btnStyle('#EF4444', 'white', 'none')}>DELETAR TUDO (Cuidado)</button>
+                </div>
+
+                {/* 6. NAVEGADOR DE CARDS */}
+                <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <h3 style={{ fontSize: '0.9rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: C.text, margin: 0 }}>Navegador de Debug</h3>
+                    <input
+                        placeholder="Buscar card por texto ou ID..."
+                        value={cardSearch}
+                        onChange={e => setCardSearch(e.target.value)}
+                        style={{ ...INPUT_BASE, padding: '8px 12px' }}
+                    />
+                    <div style={{ maxHeight: 200, overflow: 'auto', border: `1px solid ${C.border}`, borderRadius: 12, display: 'flex', flexDirection: 'column' }}>
+                        {searchedCards.slice(0, 50).map(c => (
+                            <div
+                                key={c.id}
+                                onClick={() => setViewingCardId(viewingCardId === c.id ? null : c.id)}
+                                style={{
+                                    padding: '8px 12px',
+                                    borderBottom: `1px solid ${C.border}`,
+                                    cursor: 'pointer',
+                                    background: viewingCardId === c.id ? C.hover : 'transparent',
+                                    fontSize: '0.8rem'
+                                }}
+                            >
+                                <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.front}</div>
+                                <div style={{ fontSize: '0.65rem', color: C.faint }}>ID: {c.id} | Level: {c.level}</div>
+                                {viewingCardId === c.id && (
+                                    <pre style={{ marginTop: 8, padding: 8, background: C.bg, borderRadius: 8, fontSize: '0.65rem', overflow: 'auto', color: C.primary }}>
+                                        {JSON.stringify(c, null, 2)}
+                                    </pre>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
         </div>
     );
 }
@@ -2224,7 +3160,7 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
     onClose: () => void,
     onAddCard: (level: number) => void
 }) {
-    const { updateFlashcard, activeNotebookId, flashcardCategories, duplicateFlashcard, deleteFlashcard } = useAppStore();
+    const { updateFlashcard, activeNotebookId, flashcardCategories, duplicateFlashcard, deleteFlashcard, bulkDeleteFlashcards, bulkUpdateFlashcards } = useAppStore();
     const filteredByNb = useMemo(() => flashcards.filter(c => !filterNb || c.notebookId === filterNb), [flashcards, filterNb]);
     const maxExistingLevel = Math.max(...filteredByNb.map(c => c.level || 0), 0);
     const numNodesToShow = Math.max(6, maxExistingLevel + 2);
@@ -2234,6 +3170,7 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
     const [activePhase, setActivePhase] = useState<number>(1);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterCatLocal, setFilterCatLocal] = useState('');
+    const [cardListTab, setCardListTab] = useState<'available' | 'used'>('available');
 
     const qInput: React.CSSProperties = { width: '100%', padding: '10px 14px', borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.text, fontSize: '0.9rem', outline: 'none' };
 
@@ -2268,35 +3205,50 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
         return cards;
     }, [cardsInLevel, activePhase, searchTerm]);
 
-    // Only unassigned cards (level 0 or undefined)
-    const availableCards = useMemo(() => {
-        if (!expandedLevel) return [];
-
-        const uniqueCards = new Map<string, Flashcard>();
-        filteredByNb.forEach(c => {
-            const key = c.front + '|||' + c.back;
-            if (!uniqueCards.has(key)) {
-                uniqueCards.set(key, c);
-            }
-        });
-
-        let cards = Array.from(uniqueCards.values());
-
-        const inThisPhaseKeys = new Set(
+    const inThisPhaseKeys = useMemo(() => {
+        if (!expandedLevel) return new Set<string>();
+        return new Set(
             filteredByNb
                 .filter(c => (c.level || 0) === expandedLevel && (c.phase || 1) === activePhase)
                 .map(c => c.front + '|||' + c.back)
         );
+    }, [filteredByNb, expandedLevel, activePhase]);
 
-        cards = cards.filter(c => !inThisPhaseKeys.has(c.front + '|||' + c.back));
+    const { unassignedCards, usedCards } = useMemo(() => {
+        if (!expandedLevel) return { unassignedCards: [], usedCards: [] };
+
+        const uniqueCards = new Map<string, Flashcard>();
+        // Sort to process used cards first so they "win" in the unique map
+        [...filteredByNb]
+            .sort((a, b) => ((b.level || 0) > 0 ? 1 : 0) - ((a.level || 0) > 0 ? 1 : 0))
+            .forEach(c => {
+                const key = c.front + '|||' + c.back;
+                if (!uniqueCards.has(key)) {
+                    uniqueCards.set(key, c);
+                }
+            });
+
+        let cards = Array.from(uniqueCards.values())
+            .filter(c => !inThisPhaseKeys.has(c.front + '|||' + c.back));
 
         if (searchTerm) {
             const lowerTerm = searchTerm.toLowerCase();
             cards = cards.filter(c => c.front.toLowerCase().includes(lowerTerm) || c.back.toLowerCase().includes(lowerTerm));
         }
         if (filterCatLocal) cards = cards.filter(c => c.category === filterCatLocal);
-        return cards;
-    }, [filteredByNb, expandedLevel, activePhase, searchTerm, filterCatLocal]);
+
+        const unassigned: Flashcard[] = [];
+        const used: Flashcard[] = [];
+        cards.forEach(c => {
+            if (c.level && c.level > 0) {
+                used.push(c);
+            } else {
+                unassigned.push(c);
+            }
+        });
+
+        return { unassignedCards: unassigned, usedCards: used };
+    }, [filteredByNb, expandedLevel, activePhase, searchTerm, filterCatLocal, inThisPhaseKeys]);
 
     const assignToPhase = (card: Flashcard, level: number, phase: number) => {
         if (card.level && card.level > 0) {
@@ -2307,12 +3259,7 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
     };
 
     const removeFromLevel = (card: Flashcard) => {
-        const siblings = filteredByNb.filter(c => c.front === card.front && c.back === card.back);
-        if (siblings.length > 1) {
-            deleteFlashcard(card.id);
-        } else {
-            updateFlashcard(card.id, { level: 0, phase: 0 });
-        }
+        updateFlashcard(card.id, { level: 0, phase: 0 });
     };
 
     const moveToPhase = (cardId: string, newPhase: number) => {
@@ -2322,6 +3269,12 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
     const addNewPhase = () => {
         const next = maxPhase + 1;
         setActivePhase(next);
+    };
+
+    const handleClearPhase = () => {
+        if (!confirm(`Deseja remover todos os ${cardsInPhase.length} cards desta fase?`)) return;
+        const ids = cardsInPhase.map(c => c.id);
+        if (ids.length > 0) bulkUpdateFlashcards(ids, { level: 0, phase: 0 });
     };
 
     return (
@@ -2425,6 +3378,14 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
                                 <div style={{ padding: '16px 24px', borderBottom: `1px solid ${C.border}` }}>
                                     <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase' as const, letterSpacing: '1px', color: '#8B5CF6', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
                                         <Star size={12} /> Fase {activePhase} — Cards ({cardsInPhase.length})
+                                        {cardsInPhase.length > 0 && (
+                                            <button
+                                                onClick={handleClearPhase}
+                                                style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#EF4444', fontSize: '0.65rem', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                                            >
+                                                <Trash2 size={10} /> Limpar Fase
+                                            </button>
+                                        )}
                                     </div>
                                     {cardsInPhase.length === 0 ? (
                                         <div style={{ padding: '20px', textAlign: 'center', color: C.faint, fontSize: '0.85rem' }}>
@@ -2459,11 +3420,7 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
                                 </div>
 
                                 {/* Available cards to assign */}
-                                <div style={{ padding: '16px 24px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                                    <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase' as const, letterSpacing: '1px', color: C.faint, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                        <BookOpen size={12} /> Flashcards disponíveis ({availableCards.length})
-                                    </div>
-
+                                <div style={{ padding: '16px 24px', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                                     {/* Search & filter */}
                                     <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                                         <div style={{ flex: 1, position: 'relative' }}>
@@ -2481,32 +3438,90 @@ function MapEditorView({ flashcards, notebooks, filterNb, onClose, onAddCard }: 
                                         />
                                     </div>
 
-                                    {availableCards.length === 0 ? (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '30px 20px', color: C.faint }}>
-                                            <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'rgba(139,92,246,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}><BookOpen size={22} style={{ opacity: 0.3 }} /></div>
-                                            <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>{filteredByNb.length === 0 ? 'Nenhum flashcard criado' : 'Nenhum card encontrado'}</span>
-                                            <span style={{ fontSize: '0.75rem', marginTop: 4 }}>{filteredByNb.length === 0 ? 'Crie flashcards primeiro e volte para organizá-los' : 'Tente outra busca ou filtro'}</span>
+                                    <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+                                        {/* Tab navbar */}
+                                        <div style={{ display: 'flex', gap: 4, marginBottom: 12, background: C.surface, borderRadius: 10, padding: 3, border: `1px solid ${C.border}` }}>
+                                            <button
+                                                onClick={() => setCardListTab('available')}
+                                                style={{
+                                                    flex: 1, padding: '7px 12px', borderRadius: 8, border: 'none',
+                                                    background: cardListTab === 'available' ? C.primary : 'transparent',
+                                                    color: cardListTab === 'available' ? '#fff' : C.muted,
+                                                    fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer',
+                                                    transition: 'all 0.2s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5
+                                                }}
+                                            >
+                                                <BookOpen size={12} /> Disponíveis ({unassignedCards.length})
+                                            </button>
+                                            <button
+                                                onClick={() => setCardListTab('used')}
+                                                style={{
+                                                    flex: 1, padding: '7px 12px', borderRadius: 8, border: 'none',
+                                                    background: cardListTab === 'used' ? '#22C55E' : 'transparent',
+                                                    color: cardListTab === 'used' ? '#fff' : C.muted,
+                                                    fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer',
+                                                    transition: 'all 0.2s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5
+                                                }}
+                                            >
+                                                <Layers size={12} /> Utilizados ({usedCards.length})
+                                            </button>
                                         </div>
-                                    ) : (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, overflowY: 'auto', flex: 1 }}>
-                                            {availableCards.map(card => (
-                                                <motion.div key={card.id} layout
-                                                    style={{ padding: '8px 12px', borderRadius: 8, background: C.bg, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', transition: 'border 0.2s' }}
-                                                    whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}
-                                                    onClick={() => assignToPhase(card, expandedLevel, activePhase)}>
-                                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                                        <div style={{ fontWeight: 600, fontSize: '0.8rem', color: C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.front}</div>
-                                                        <div style={{ fontSize: '0.7rem', color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.back}</div>
-                                                    </div>
-                                                    {card.category && <span style={{ fontSize: '0.55rem', color: C.primary, background: C.primaryDim, padding: '1px 5px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>{card.category}</span>}
-                                                    <div style={{ padding: '2px 8px', borderRadius: 6, background: 'rgba(139,92,246,0.08)', color: '#8B5CF6', fontSize: '0.6rem', fontWeight: 800, flexShrink: 0 }}>→ F{activePhase}</div>
-                                                    <div style={{ width: 26, height: 26, borderRadius: 6, background: 'rgba(139,92,246,0.1)', color: '#8B5CF6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                                        <Plus size={14} />
-                                                    </div>
-                                                </motion.div>
-                                            ))}
-                                        </div>
-                                    )}
+
+                                        {/* Card list based on active tab */}
+                                        {cardListTab === 'available' ? (
+                                            unassignedCards.length === 0 ? (
+                                                <div style={{ padding: '24px 16px', textAlign: 'center', color: C.faint, fontSize: '0.8rem', background: C.surface, borderRadius: 10, border: `1px dashed ${C.border}` }}>
+                                                    {filteredByNb.length === 0 ? 'Nenhum flashcard criado' : 'Todos os cards já estão em uso ✅'}
+                                                </div>
+                                            ) : (
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                                    {unassignedCards.map(card => (
+                                                        <motion.div key={card.id} layout
+                                                            style={{ padding: '8px 12px', borderRadius: 8, background: C.bg, border: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', transition: 'border 0.2s' }}
+                                                            whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}
+                                                            onClick={() => assignToPhase(card, expandedLevel, activePhase)}>
+                                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                                <div style={{ fontWeight: 600, fontSize: '0.8rem', color: C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.front}</div>
+                                                                <div style={{ fontSize: '0.7rem', color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.back}</div>
+                                                            </div>
+                                                            {card.category && <span style={{ fontSize: '0.55rem', color: C.primary, background: C.primaryDim, padding: '1px 5px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>{card.category}</span>}
+                                                            <div style={{ padding: '2px 8px', borderRadius: 6, background: 'rgba(139,92,246,0.08)', color: '#8B5CF6', fontSize: '0.6rem', fontWeight: 800, flexShrink: 0 }}>→ F{activePhase}</div>
+                                                            <div style={{ width: 26, height: 26, borderRadius: 6, background: 'rgba(139,92,246,0.1)', color: '#8B5CF6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                                <Plus size={14} />
+                                                            </div>
+                                                        </motion.div>
+                                                    ))}
+                                                </div>
+                                            )
+                                        ) : (
+                                            usedCards.length === 0 ? (
+                                                <div style={{ padding: '24px 16px', textAlign: 'center', color: C.faint, fontSize: '0.8rem', background: C.surface, borderRadius: 10, border: `1px dashed ${C.border}` }}>
+                                                    Nenhum card utilizado em outros níveis
+                                                </div>
+                                            ) : (
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                                    {usedCards.map(card => (
+                                                        <motion.div key={card.id} layout
+                                                            style={{ padding: '8px 12px', borderRadius: 8, background: C.bg, border: `1px solid rgba(34,197,94,0.2)`, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', transition: 'border 0.2s' }}
+                                                            whileHover={{ scale: 1.01, borderColor: 'rgba(34,197,94,0.4)' }} whileTap={{ scale: 0.99 }}
+                                                            onClick={() => assignToPhase(card, expandedLevel, activePhase)}>
+                                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                                <div style={{ fontWeight: 600, fontSize: '0.8rem', color: C.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.front}</div>
+                                                                <div style={{ fontSize: '0.7rem', color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.back}</div>
+                                                            </div>
+                                                            {card.category && <span style={{ fontSize: '0.55rem', color: C.primary, background: C.primaryDim, padding: '1px 5px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>{card.category}</span>}
+                                                            <span style={{ fontSize: '0.55rem', color: '#22C55E', background: 'rgba(34,197,94,0.1)', padding: '1px 6px', borderRadius: 4, fontWeight: 700, flexShrink: 0 }}>N{card.level} F{card.phase || 1}</span>
+                                                            <div style={{ padding: '2px 8px', borderRadius: 6, background: 'rgba(139,92,246,0.08)', color: '#8B5CF6', fontSize: '0.6rem', fontWeight: 800, flexShrink: 0 }}>→ F{activePhase}</div>
+                                                            <div style={{ width: 26, height: 26, borderRadius: 6, background: 'rgba(139,92,246,0.1)', color: '#8B5CF6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                                <Plus size={14} />
+                                                            </div>
+                                                        </motion.div>
+                                                    ))}
+                                                </div>
+                                            )
+                                        )}
+
+                                    </div>
                                 </div>
                             </div>
                         </motion.div>
@@ -2553,8 +3568,33 @@ export function FlashcardsView() {
         return cards;
     }, [flashcards, filterNb, filterCat, searchTerm]);
 
-    const hasCustomLevels = useMemo(() => filtered.some(c => (c.level || 0) > 0), [filtered]);
-    const maxLevel = useMemo(() => hasCustomLevels ? Math.max(...filtered.map(c => c.level || 0)) : 0, [filtered, hasCustomLevels]);
+    const notebookCards = useMemo(() => {
+        return flashcards.filter(c => !filterNb || c.notebookId === filterNb);
+    }, [flashcards, filterNb]);
+
+    const hasCustomLevels = useMemo(() => notebookCards.some(c => (c.level || 0) > 0), [notebookCards]);
+    const maxLevel = useMemo(() => hasCustomLevels ? Math.max(...notebookCards.map(c => c.level || 0)) : 0, [notebookCards, hasCustomLevels]);
+
+    const mapPhases = useMemo(() => {
+        const assignedCards = notebookCards.filter(c => (c.level || 0) > 0).sort((a, b) => (a.level || 0) - (b.level || 0) || (a.phase || 1) - (b.phase || 1));
+        const levels = Array.from(new Set(assignedCards.map(c => c.level || 0))).sort((a, b) => a - b);
+
+        const phases: { levelNum: number, phaseIdx: number, cards: Flashcard[], globalIdx: number }[] = [];
+        let globalIdx = 0;
+        levels.forEach(lvl => {
+            const lvlCards = assignedCards.filter(c => c.level === lvl);
+            const phaseNums = Array.from(new Set(lvlCards.map(c => c.phase || 1))).sort((a, b) => a - b);
+            phaseNums.forEach((phNum, pIdx) => {
+                phases.push({
+                    levelNum: lvl,
+                    phaseIdx: pIdx,
+                    cards: lvlCards.filter(c => (c.phase || 1) === phNum),
+                    globalIdx: globalIdx++
+                });
+            });
+        });
+        return phases;
+    }, [notebookCards]);
     const viewCategories = useMemo(() => {
         if (!filterNb) {
             return Array.from(new Set(flashcardCategories.map(c => c.name))).sort();
@@ -2570,10 +3610,17 @@ export function FlashcardsView() {
     }, [flashcards]);
 
     const studyDeck = useMemo(() => {
+        // If map level study is active, use the specific phase from the mapPhases memo
+        if (targetLevel !== undefined) {
+            const currentPhase = mapPhases[studyPhase - 1];
+            return currentPhase ? currentPhase.cards : [];
+        }
+
+        // Otherwise (Free Study), use the filtered list (search/category applied)
         let cards = [...filtered];
         if (shuffled) cards.sort(() => Math.random() - 0.5);
         return cards;
-    }, [filtered, shuffled]);
+    }, [filtered, mapPhases, studyPhase, shuffled, targetLevel]);
 
     const handleExport = () => {
         const activeNb = notebooks.find(n => n.id === filterNb);
@@ -2644,6 +3691,10 @@ export function FlashcardsView() {
                         <div key="stats" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
                             <StatsDashboard flashcards={flashcards} onClose={() => setView('manage')} onStudyErrors={(cards) => { setErrorDeck(cards); setView('study-errors'); }} />
                         </div>
+                    ) : view === 'developer' ? (
+                        <div key="developer" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
+                            <DevToolsView flashcards={flashcards} notebookId={filterNb} onClose={() => setView('manage')} />
+                        </div>
                     ) : view === 'notebooks' ? (
                         <div key="notebooks" className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
@@ -2695,6 +3746,7 @@ export function FlashcardsView() {
                                             onClick={() => {
                                                 setFilterNb(nb.id);
                                                 setFilterCat('');
+                                                setTargetLevel(undefined);
                                                 setView('manage');
                                             }}
                                             style={{
@@ -2765,6 +3817,7 @@ export function FlashcardsView() {
                                             onClick={() => {
                                                 setView('notebooks');
                                                 setFilterNb('');
+                                                setTargetLevel(undefined);
                                             }}
                                             style={{ width: 40, height: 40, borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                                         >
@@ -2844,17 +3897,37 @@ export function FlashcardsView() {
                                                     >
                                                         <Hash size={18} color={C.primary} /> Categorias
                                                     </button>
+                                                    {settings.devMode && (
+                                                        <>
+                                                            <div style={{ height: 1, background: C.border, margin: '4px 8px' }} />
+                                                            <button
+                                                                onClick={() => { setView('developer'); setShowExtraActions(false); }}
+                                                                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 10, border: 'none', background: 'transparent', color: '#EF4444', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 700, textAlign: 'left' }}
+                                                                onMouseEnter={e => e.currentTarget.style.background = '#EF444410'}
+                                                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                                            >
+                                                                <Zap size={18} /> Modo Developer
+                                                            </button>
+                                                        </>
+                                                    )}
                                                 </motion.div>
                                             )}
                                         </AnimatePresence>
                                     </div>
 
-                                    <button onClick={() => setView('study')} disabled={filtered.length === 0} style={{
-                                        flex: 2, height: 52, borderRadius: 14, background: C.primary, color: 'white', border: 'none',
-                                        fontSize: '1.1rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
-                                        transition: 'all 0.2s', opacity: filtered.length === 0 ? 0.5 : 1,
-                                        boxShadow: '0 4px 20px rgba(76, 141, 255, 0.3)'
-                                    }}>
+                                    <button
+                                        onClick={() => {
+                                            setTargetLevel(undefined);
+                                            setView('study');
+                                        }}
+                                        disabled={filtered.length === 0}
+                                        style={{
+                                            flex: 2, height: 52, borderRadius: 14, background: C.primary, color: 'white', border: 'none',
+                                            fontSize: '1.1rem', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12,
+                                            transition: 'all 0.2s', opacity: filtered.length === 0 ? 0.5 : 1,
+                                            boxShadow: '0 4px 20px rgba(76, 141, 255, 0.3)'
+                                        }}
+                                    >
                                         <Sparkles size={24} /> Estudo Livre ({filtered.length})
                                     </button>
                                 </div>
@@ -3048,8 +4121,8 @@ export function FlashcardsView() {
 
                                 <div style={{ width: '100%' }}>
                                     {
-                                        layout === 'path' && filtered.length > 0 ? (() => {
-                                            const assignedCards = filtered.filter(c => (c.level || 0) > 0);
+                                        layout === 'path' && notebookCards.length > 0 ? (() => {
+                                            const assignedCards = notebookCards.filter(c => (c.level || 0) > 0);
                                             const levels = Array.from(new Set(assignedCards.map(c => c.level || 0))).sort((a, b) => a - b);
                                             if (levels.length === 0) return (
                                                 <div style={{ textAlign: 'center', padding: '60px 20px', color: C.faint }}>
@@ -3059,21 +4132,11 @@ export function FlashcardsView() {
                                                 </div>
                                             );
 
-                                            // Build phases per level
-                                            type PhaseInfo = { levelNum: number, phaseIdx: number, cards: typeof assignedCards, globalIdx: number };
-                                            const allPhases: PhaseInfo[] = [];
-                                            const levelPhaseMap: Record<number, PhaseInfo[]> = {};
-                                            let globalIdx = 0;
+                                            // Use shared memo for phases
+                                            const allPhases = mapPhases;
+                                            const levelPhaseMap: Record<number, typeof mapPhases> = {};
                                             levels.forEach(lvl => {
-                                                const lvlCards = assignedCards.filter(c => c.level === lvl);
-                                                const phaseNums = Array.from(new Set(lvlCards.map(c => c.phase || 1))).sort((a, b) => a - b);
-                                                levelPhaseMap[lvl] = [];
-                                                phaseNums.forEach((phNum, pIdx) => {
-                                                    const ph: PhaseInfo = { levelNum: lvl, phaseIdx: pIdx, cards: lvlCards.filter(c => (c.phase || 1) === phNum), globalIdx };
-                                                    allPhases.push(ph);
-                                                    levelPhaseMap[lvl].push(ph);
-                                                    globalIdx++;
-                                                })
+                                                levelPhaseMap[lvl] = allPhases.filter(ph => ph.levelNum === lvl);
                                             });
 
                                             // Phase is complete when all cards have been reviewed at least 3 times (matches the node ring logic)
@@ -3219,8 +4282,10 @@ export function FlashcardsView() {
                                                                                     }}
                                                                                     onClick={() => {
                                                                                         if (!isLevelUnlocked) return;
+                                                                                        setTargetLevel(lvl);
                                                                                         setStudyPhase(targetPhaseGlobalIdx + 1);
-                                                                                        if (isCurrentLevel) setView('study');
+                                                                                        setShuffled(false);
+                                                                                        setView('study');
                                                                                     }}
                                                                                 >
                                                                                     <motion.div

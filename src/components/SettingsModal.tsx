@@ -506,6 +506,12 @@ export function SettingsModal() {
                                     label="Desativar comemoração"
                                     description="Ocultar efeitos visuais ao acertar flashcards"
                                 />
+                                <Toggle
+                                    checked={settings.devMode || false}
+                                    onChange={v => updateSettings({ devMode: v })}
+                                    label="Modo Desenvolvedor"
+                                    description="Habilitar ferramentas avançadas para debug e manutenção"
+                                />
 
                                 <div style={{ marginTop: 24 }}>
                                     <SectionLabel>Controle de Mídia</SectionLabel>
